@@ -1,4 +1,5 @@
 'use strict';
+const Motion = require('../../motion');
 // 서버 권위형 월드 시뮬레이션. 네트워크와 무관한 순수 로직이라 테스트에서 그대로 돌릴 수 있다.
 // 시간 단위: dt 1 = 1/60초 한 프레임.
 
@@ -126,7 +127,7 @@ class World {
   surrenderChance(w) { return clamp(0.15 + (this.avg(w, 'charm') - 50) / 100, 0.1, 0.8); }
 
   // ---------- 플레이어 ----------
-  join(sid, name) { this.players.set(sid, { name: String(name || '무명').slice(0, 12), wormId: 0, lastDeath: null }); }
+  join(sid, name) { this.players.set(sid, { sid, name: String(name || '무명').slice(0, 12), wormId: 0, lastDeath: null, inputs: [], ack: 0 }); }
 
   leave(sid) {
     const p = this.players.get(sid);
@@ -170,11 +171,22 @@ class World {
     return { ok: false, err: '지금 고를 수 없는 인물입니다' };
   }
 
-  input(sid, angle, boost) {
-    const p = this.players.get(sid); if (!p) return;
-    const w = this.worms.get(p.wormId); if (!w || !w.alive || w.owner !== sid) return;
-    if (Number.isFinite(angle)) w.tgt = angle;
-    w.boost = !!boost;
+  // 입력은 줄을 세워 두고 틱마다 하나씩 쓴다. 클라이언트도 입력 하나 = 틱 하나로 예측하므로 둘이 같은 순서로 진행된다.
+  input(sid, angle, boost, seq = 0) {
+    const p = this.players.get(sid); if (!p || !Number.isFinite(angle)) return;
+    p.inputs.push({ a: angle, b: !!boost, s: seq >>> 0 });
+    if (p.inputs.length > 6) p.inputs.splice(0, p.inputs.length - 6);   // 밀린 입력은 오래된 것부터 버린다
+  }
+
+  consumeInputs() {
+    for (const p of this.players.values()) {
+      // 클라이언트 타이머가 서버 틱보다 조금 빠르면 줄이 계속 길어져 지연이 쌓인다. 넘치면 오래된 입력을 버린다.
+      if (p.inputs.length > 4) p.inputs.splice(0, p.inputs.length - 2);
+      const inp = p.inputs.shift(); if (!inp) continue;
+      p.ack = inp.s;
+      const w = this.worms.get(p.wormId);
+      if (w && w.alive && w.owner === p.sid) { w.tgt = inp.a; w.boost = inp.b; }
+    }
   }
 
   // ---------- 진행 ----------
@@ -210,15 +222,12 @@ class World {
 
   moveWorm(w, dt) {
     if (!w.owner) this.steerAI(w);
-    const turn = (0.05 + this.avg(w, 'intel') / 2500) * dt;
-    let d = w.tgt - w.ang; d = Math.atan2(Math.sin(d), Math.cos(d));
-    w.ang += clamp(d, -turn, turn);
-    const can = w.boost && w.troops > 5, sp = (can ? 5.4 : 2.7) * dt;
+    const can = w.boost && w.troops > Motion.MIN_BOOST_TROOPS;
+    const h = w.segs[0], st = Motion.advance({ x: h.x, y: h.y, a: w.ang }, w.tgt, can, Motion.turnRate(this.avg(w, 'intel')), dt);
+    w.ang = st.a;
     if (can) w.troops -= (0.35 - this.avg(w, 'politics') / 600) * dt;
     w.troops += (this.avg(w, 'politics') / 9000 + this.ownedCount(w.id) * 0.02) * dt;
-    const h = w.segs[0];
-    const nx = h.x + Math.cos(w.ang) * sp, ny = h.y + Math.sin(w.ang) * sp;
-    w.path.unshift(nx, ny);
+    w.path.unshift(st.x, st.y);
     this.layoutBody(w, this.segCount(w));
     const r = this.rad(w);
     for (let i = this.foods.length - 1; i >= 0; i--) {

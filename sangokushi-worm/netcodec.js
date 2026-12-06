@@ -1,7 +1,7 @@
 // 스냅샷 바이너리 인코더/디코더. 서버(Node)와 브라우저가 같은 파일을 쓴다.
 //
 // 레이아웃 (리틀 엔디언)
-//   헤더   u8 버전, f32 서버시간, u16 내 지렁이 id, i16 시야중심 x, i16 y, u16 지렁이 수
+//   헤더   u8 버전, f32 서버시간, u32 마지막으로 처리한 내 입력 번호, u16 내 지렁이 id, i16 시야중심 x, i16 y, u16 지렁이 수
 //   지렁이 u16 id, u8 플래그(1=몸통 전체 포함, 2=출진 보호), i16 머리x*4, i16 머리y*4,
 //          i16 각도*10000, u16 마디 수, u16 전력, u8 반지름*8
 //          [플래그1이면] u16 점 수, 점마다 i16 x, i16 y (3마디 간격)
@@ -10,11 +10,11 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.NetCodec = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
-  const VERSION = 1;
+  const VERSION = 2;
   const FULL = 1, PROTECT = 2;
 
   function size(s) {
-    let n = 1 + 4 + 2 + 2 + 2 + 2;
+    let n = 1 + 4 + 4 + 2 + 2 + 2 + 2;
     for (const w of s.w) n += 2 + 1 + 2 + 2 + 2 + 2 + 2 + 1 + (w.body ? 2 + w.body.length * 2 : 0);
     n += 2 + s.fa.length / 4 * 9 + 2 + s.fd.length * 4;
     return n;
@@ -23,12 +23,13 @@
   const u16 = v => Math.max(0, Math.min(65535, Math.round(v)));
   const u8 = v => Math.max(0, Math.min(255, Math.round(v)));
 
-  // s = { t, me, c:[x,y], w:[{i, x, y, a, n, p, r, pr, body?:[x,y,...]}], fa:[id,x,y,v,...], fd:[id,...] }
+  // s = { t, ack, me, c:[x,y], w:[{i, x, y, a, n, p, r, pr, body?:[x,y,...]}], fa:[id,x,y,v,...], fd:[id,...] }
   function encodeSnap(s) {
     const buf = new ArrayBuffer(size(s)), d = new DataView(buf);
     let o = 0;
     d.setUint8(o, VERSION); o += 1;
     d.setFloat32(o, s.t, true); o += 4;
+    d.setUint32(o, (s.ack || 0) >>> 0, true); o += 4;
     d.setUint16(o, u16(s.me), true); o += 2;
     d.setInt16(o, i16(s.c[0]), true); o += 2;
     d.setInt16(o, i16(s.c[1]), true); o += 2;
@@ -65,6 +66,7 @@
     const ver = d.getUint8(o); o += 1;
     if (ver !== VERSION) throw new Error(`스냅샷 버전 불일치: ${ver}`);
     const s = { t: d.getFloat32(o, true), w: [], fa: [], fd: [] }; o += 4;
+    s.ack = d.getUint32(o, true); o += 4;
     s.me = d.getUint16(o, true); o += 2;
     s.c = [d.getInt16(o, true), d.getInt16(o + 2, true)]; o += 4;
     const nw = d.getUint16(o, true); o += 2;

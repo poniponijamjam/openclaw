@@ -21,7 +21,7 @@ class WorldRoom extends Room {
     });
     this.onMessage('in', (client, msg) => {
       if (!msg) return;
-      this.world.input(client.sessionId, Number(msg.a), !!msg.b);
+      this.world.input(client.sessionId, Number(msg.a), !!msg.b, Number(msg.s) || 0);
     });
     this.setSimulationInterval(() => this.tick(), TICK_MS);
   }
@@ -40,6 +40,7 @@ class WorldRoom extends Room {
   onLeave(client) { this.world.leave(client.sessionId); this.views.delete(client.sessionId); }
 
   tick() {
+    this.world.consumeInputs();
     for (let i = 0; i < SUBSTEPS; i++) this.world.step(1);
     this.tickNo++;
     for (const e of this.world.drainEvents()) {

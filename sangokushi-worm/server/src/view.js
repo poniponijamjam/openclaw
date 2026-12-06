@@ -57,7 +57,7 @@ class ClientView {
     }
     for (const id of this.foods) if (!visible.has(id)) { fd.push(id); this.foods.delete(id); }
 
-    const snap = { t: world.time, me: me ? me.id : 0, c: [c.x, c.y], w: worms, fa, fd };
+    const snap = { t: world.time, ack: p ? p.ack : 0, me: me ? me.id : 0, c: [c.x, c.y], w: worms, fa, fd };
     const extras = [];
     const tokens = world.tokens.filter(t => inView(t.x, t.y, 40)).map(t => [t.g.id, Math.round(t.x), Math.round(t.y)]);
     const tk = JSON.stringify(tokens);

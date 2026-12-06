@@ -1,4 +1,7 @@
-// 삼국 지렁이 멀티 클라이언트. 서버가 보낸 스냅샷을 100ms 늦게 보간해서 그린다.
+// 삼국 지렁이 멀티 클라이언트.
+// 남의 지렁이는 서버 스냅샷 사이를 보간해서 그리고, 내 지렁이는 입력을 보내는 즉시 같은 이동 규칙(motion.js)으로
+// 미리 움직여 그린다(클라이언트 예측). 서버가 처리한 입력 번호(ack)가 오면 그 상태에서 아직 처리 안 된 입력을
+// 다시 적용해 맞추고(재조정), 남는 오차는 화면에서만 0.1초 남짓에 걸쳐 흡수한다.
 {
 const FAC = {
   han: { n: '한 조정', c: '#9b6fd0' }, yellow: { n: '황건적', c: '#f0cc2e' }, dong: { n: '동탁군', c: '#c0703e' },
@@ -21,6 +24,53 @@ let W = 0, H = 0, DPR = 1, zoom = 1, mouse = { x: 0, y: 0, down: false }, keys =
 
 function newScene() { return { me: 0, c: [0, 0], worms: new Map(), foods: new Map(), tokens: [], troops: 0, officers: [] }; }
 
+// ---------- 내 지렁이 예측 ----------
+// pending: 보냈지만 서버가 아직 처리했다고 알려오지 않은 입력 {s, a, b, x, y}. x, y는 그 입력까지 적용한 예측 머리 위치.
+const pred = { wid: 0, seq: 0, pending: [], st: null, prev: null, at: 0, err: { x: 0, y: 0 }, errAt: 0 };
+const predStats = window.__predStats = { snaps: 0, corrections: 0, sum: 0, max: 0, hard: 0, pending: 0 };
+const HARD_SNAP = 120, ERR_TAU = 100;          // 120px 넘게 어긋나면(정면 충돌 반동 등) 바로 맞춘다
+function myRate() {
+  const m = metas.get(scene.me); if (!m) return Motion.turnRate(50);
+  const all = [roster.get(m.lord.id) || m.lord, ...scene.officers.map(id => roster.get(id)).filter(Boolean)];
+  return Motion.turnRate(all.reduce((a, g) => a + g.intel, 0) / all.length);
+}
+function replay(st, inputs, rate) {
+  for (const p of inputs) { for (let k = 0; k < Motion.FRAMES_PER_TICK; k++) Motion.advance(st, p.a, p.b, rate); p.x = st.x; p.y = st.y; }
+  return st;
+}
+function errNow(now) { const k = Math.exp(-(now - pred.errAt) / ERR_TAU); return { x: pred.err.x * k, y: pred.err.y * k }; }
+function predHead(now) {
+  const k = Math.max(0, Math.min(1, (now - pred.at) / TICK)), e = errNow(now);
+  return { x: pred.prev.x + (pred.st.x - pred.prev.x) * k + e.x, y: pred.prev.y + (pred.st.y - pred.prev.y) * k + e.y };
+}
+function reconcile(w, ack, now) {
+  if (pred.wid !== w.i || !pred.st) {
+    pred.wid = w.i; pred.pending = []; pred.st = { x: w.x, y: w.y, a: w.a }; pred.prev = { x: w.x, y: w.y }; pred.at = now; pred.err = { x: 0, y: 0 };
+    return;
+  }
+  pred.pending = pred.pending.filter(p => p.s > ack);
+  const st = replay({ x: w.x, y: w.y, a: w.a }, pred.pending, myRate());
+  const dx = pred.st.x - st.x, dy = pred.st.y - st.y, d = Math.hypot(dx, dy);
+  predStats.snaps++; predStats.pending = pred.pending.length; predStats.serverA = w.a; predStats.predA = st.a;
+  if (d > 0.01) { predStats.corrections++; predStats.sum += d; predStats.max = Math.max(predStats.max, d); }
+  if (d > HARD_SNAP) { predStats.hard++; pred.err = { x: 0, y: 0 }; pred.prev = { x: st.x, y: st.y }; }
+  else {
+    // 화면 위치가 튀지 않게 차이를 오차로 옮기고 서서히 줄인다
+    const e = errNow(now); pred.err = { x: e.x + dx, y: e.y + dy }; pred.errAt = now;
+    pred.prev = { x: pred.prev.x - dx, y: pred.prev.y - dy };
+  }
+  pred.st = st;
+}
+// 입력 하나를 보낼 때마다 서버 틱 하나만큼 미리 움직인다
+function predictStep(inp, now) {
+  if (!pred.st) return;
+  inp.b = inp.b && scene.troops > Motion.MIN_BOOST_TROOPS;
+  pred.prev = { x: pred.st.x, y: pred.st.y }; pred.at = now;
+  replay(pred.st, [inp], myRate());
+  pred.pending.push(inp); predStats.predA = pred.st.a;
+  if (pred.pending.length > 40) pred.pending.shift();   // 서버 응답이 한참 없을 때 무한정 쌓이지 않게
+}
+
 // ---------- 스냅샷 적용: 머리만 받아서 몸통 궤적을 이어 그린다 ----------
 const SP = 6, TICK = 50;
 function trim(t, L) {
@@ -35,6 +85,7 @@ function headAt(st, now) { const k = Math.max(0, Math.min(1, (now - st.at) / TIC
 function applySnap(s) {
   const now = performance.now(), seen = new Set();
   scene.me = s.me; scene.c = s.c;
+  if (!s.me) pred.wid = 0;
   for (const w of s.w) {
     seen.add(w.i);
     let st = scene.worms.get(w.i);
@@ -45,6 +96,7 @@ function applySnap(s) {
     else if (Math.hypot(st.trail[0] - w.x, st.trail[1] - w.y) > 1) st.trail.unshift(w.x, w.y);
     else { st.trail[0] = w.x; st.trail[1] = w.y; }
     trim(st.trail, (w.n - 1) * SP);
+    if (w.i === s.me) reconcile(w, s.ack, now);
   }
   for (const id of scene.worms.keys()) if (!seen.has(id)) scene.worms.delete(id);
   for (let k = 0; k < s.fa.length; k += 4) scene.foods.set(s.fa[k], [s.fa[k + 1], s.fa[k + 2], s.fa[k + 3]]);
@@ -153,12 +205,14 @@ addEventListener('keyup', e => keys[e.key] = false);
 let lastAng = 0;
 setInterval(() => {
   if (!room || !scene.me) return;
-  const me = scene.worms.get(scene.me);
+  const cur = pred.st ? pred.st.a : lastAng;
   let a = Math.atan2(mouse.y - H / 2, mouse.x - W / 2);
-  if (keys.ArrowLeft) a = (me ? me.a : lastAng) - 0.5; else if (keys.ArrowRight) a = (me ? me.a : lastAng) + 0.5;
-  lastAng = a;
-  room.send('in', { a: +a.toFixed(3), b: mouse.down || !!keys[' '] });
-}, 50);
+  if (keys.ArrowLeft) a = cur - 0.5; else if (keys.ArrowRight) a = cur + 0.5;
+  a = +a.toFixed(3); lastAng = a;
+  const b = mouse.down || !!keys[' '], s = ++pred.seq;
+  room.send('in', { a, b, s });
+  predictStep({ s, a, b }, performance.now());   // 서버로 보낸 값과 똑같은 각도로 예측해야 어긋나지 않는다
+}, TICK);
 
 // ---------- 그리기 ----------
 function resize() { const r = st.getBoundingClientRect(); DPR = Math.min(2, devicePixelRatio || 1); W = r.width; H = r.height; cv.width = W * DPR; cv.height = H * DPR; }
@@ -170,7 +224,9 @@ function draw() {
   const f = scene, now = performance.now();
   if (!f.worms.size && !f.me) return;
   const me = f.worms.get(f.me);
-  const c = me ? headAt(me, now) : { x: f.c[0], y: f.c[1] };
+  const mine = me && pred.st && pred.wid === me.i;
+  const headOf = w => (mine && w === me ? predHead(now) : headAt(w, now));
+  const c = me ? headOf(me) : { x: f.c[0], y: f.c[1] };
   const target = (me ? Math.max(0.5, 1.05 - me.p / 6000) : 0.8) * Math.min(1, W / 900 + 0.25);
   zoom += (target - zoom) * 0.05;
   ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(zoom, zoom); ctx.translate(-c.x, -c.y);
@@ -200,7 +256,13 @@ function draw() {
     ctx.fillStyle = '#f3dca0'; ctx.font = '700 12px "Noto Sans KR",sans-serif'; ctx.fillText(g.name_ko, x, y + 30);
   }
   for (const w of f.worms.values()) {
-    const m = metas.get(w.i), col = color(m), r = w.r, hd = headAt(w, now), t = w.trail;
+    const m = metas.get(w.i), col = color(m), r = w.r, hd = headOf(w);
+    let t = w.trail;
+    if (mine && w === me) {   // 예측한 머리와 서버 궤적 사이를 아직 확인 안 된 입력 위치로 잇는다
+      const e = errNow(now), ahead = [];
+      for (let k = pred.pending.length - 2; k >= 0; k--) ahead.push(pred.pending[k].x + e.x, pred.pending[k].y + e.y);
+      t = [hd.x, hd.y, ...ahead, ...w.trail]; trim(t, (w.n - 1) * SP);
+    }
     ctx.globalAlpha = w.pr ? 0.55 : 1;
     // 몸통: 굵은 선 하나로 그리고, 마디 무늬만 점으로 덧그린다
     ctx.strokeStyle = col; ctx.lineWidth = r * 2; ctx.lineCap = ctx.lineJoin = 'round';
@@ -231,7 +293,7 @@ function hud(f, me) {
   const mm = Math.floor(info.left / 60), ss = String(info.left % 60).padStart(2, '0');
   let html = `<b>${info.year}年</b> · ${mm}:${ss} 남음`;
   if (me && meta) {
-    const hd = headAt(me, performance.now()), reg = regionOf(hd.x, hd.y), owned = info.owners.filter(o => o === me.i).length;
+    const hd = pred.st && pred.wid === me.i ? predHead(performance.now()) : headAt(me, performance.now()), reg = regionOf(hd.x, hd.y), owned = info.owners.filter(o => o === me.i).length;
     html += `<br>${esc(facName(meta))} · ${reg} ${REG[reg][1]} · 전력 ${me.p} · 장악 ${owned}칸 · 군량 ${f.troops}`;
   } else html += '<br>관전 중';
   if (info.unify.id) {
