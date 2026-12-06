@@ -102,8 +102,9 @@
 
   const cache = new Map();
   function image(g, fac) {
-    let im = cache.get(g.id);
-    if (!im) { im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg(g, fac)); cache.set(g.id, im); }
+    const key = g.id + '|' + g.role + '|' + fac;
+    let im = cache.get(key);
+    if (!im) { im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg(g, fac)); cache.set(key, im); }
     return im.complete && im.naturalWidth ? im : null;
   }
   window.Portrait = { svg, image, kind };
