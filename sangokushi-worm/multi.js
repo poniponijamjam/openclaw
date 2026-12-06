@@ -20,6 +20,7 @@ const regionOf = (x, y) => { const c = Math.max(0, Math.min(2, Math.floor((x + C
 
 const cv = $('cv'), ctx = cv.getContext('2d'), mini = $('mini'), mctx = mini.getContext('2d');
 let room = null, roster = new Map(), metas = new Map(), scene = newScene(), info = null, available = { lords: [], frees: [] };
+let miniPts = [];   // 미니맵 머리 좌표 [id, x, y, ...]. 0.5초마다 스냅샷 바이너리 칸으로 온다
 let W = 0, H = 0, DPR = 1, zoom = 1, mouse = { x: 0, y: 0, down: false }, keys = {}, myName = '', lastRoster = '';
 
 function newScene() { return { me: 0, c: [0, 0], worms: new Map(), foods: new Map(), tokens: [], troops: 0, officers: [] }; }
@@ -133,13 +134,14 @@ function bind(r) {
   r.onMessage('welcome', m => {
     roster = new Map(m.roster.map(g => [g.id, g]));
     metas = new Map(m.metas.map(x => [x.id, x]));
-    myName = m.name; info = m.info; available = m.available;
+    myName = m.name; info = m.info; available = m.available; miniPts = m.mini || [];
     $('join').hidden = true; showPick('출진할 인물을 고르라');
   });
   // 서버는 틱마다 메시지 하나만 보낸다: 스냅샷 + 부가 칸(이벤트 목록). 이벤트를 먼저 순서대로 처리하고 스냅샷을 적용한다.
   r.onMessage('s', bytes => {
     const s = NetCodec.decodeSnap(bytes);
     for (const [type, payload] of s.x) { const h = H[type]; if (h) h(payload); }
+    if (s.m) miniPts = s.m;
     applySnap(s);
   });
   const H = {};
@@ -331,7 +333,8 @@ function drawMini(f) {
   for (const v of [-CELL / 2, CELL / 2]) { mctx.beginPath(); mctx.moveTo(S / 2 + v * k, 0); mctx.lineTo(S / 2 + v * k, S); mctx.stroke(); mctx.beginPath(); mctx.moveTo(0, S / 2 + v * k); mctx.lineTo(S, S / 2 + v * k); mctx.stroke(); }
   mctx.restore();
   mctx.strokeStyle = '#8a5a2b'; mctx.lineWidth = 4; mctx.beginPath(); mctx.arc(S / 2, S / 2, S / 2 - 2, 0, 7); mctx.stroke();
-  for (const [id, x, y] of info.mini) {
+  for (let j = 0; j < miniPts.length; j += 3) {
+    const id = miniPts[j], x = miniPts[j + 1], y = miniPts[j + 2];
     mctx.fillStyle = color(metas.get(id)); mctx.beginPath(); mctx.arc(S / 2 + x * k, S / 2 + y * k, id === f.me ? 8 : 5, 0, 7); mctx.fill();
     if (id === f.me) { mctx.strokeStyle = '#fff'; mctx.lineWidth = 2; mctx.stroke(); }
   }

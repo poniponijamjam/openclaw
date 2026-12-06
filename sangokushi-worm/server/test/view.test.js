@@ -88,3 +88,26 @@ test('부가 칸(이벤트 목록)이 한글 포함 그대로 왕복하고, 없�
   assert.equal(encodeSnap({ ...base, x: [] }).length, encodeSnap(base).length);
   assert.deepEqual(decodeSnap(encodeSnap(base)).x, []);
 });
+
+test('미니맵 좌표는 바이너리 칸으로 오가고 오차는 단위의 절반(16px) 이하', () => {
+  const { encodeSnap, decodeSnap, MINI_Q } = require('../../netcodec');
+  const base = { t: 1, ack: 0, me: 0, c: [0, 0], w: [], fa: [], fd: [] };
+  const m = [1, 3399.7, -3400, 7, -15.9, 16.1, 65535, 0, 0];
+  const got = decodeSnap(encodeSnap({ ...base, m })).m;
+  assert.equal(got.length, m.length);
+  for (let k = 0; k < m.length; k += 3) {
+    assert.equal(got[k], m[k]);
+    assert.ok(Math.abs(got[k + 1] - m[k + 1]) <= MINI_Q / 2 && Math.abs(got[k + 2] - m[k + 2]) <= MINI_Q / 2);
+  }
+  assert.equal(decodeSnap(encodeSnap(base)).m, undefined, '없으면 생략');
+  assert.equal(encodeSnap({ ...base, m }).length - encodeSnap(base).length, 2 + 3 * 4, '지렁이당 4바이트');
+});
+
+test('판 정보 JSON에는 더 이상 미니맵 좌표가 없고, 미니맵은 0.5초마다 바이너리 칸에 실린다', () => {
+  const { world, view } = setup();
+  assert.equal(world.roundInfo().mini, undefined);
+  const mini = world.miniMap();
+  assert.equal(mini.length, [...world.worms.values()].filter(w => w.alive).length * 3);
+  const { decodeSnap } = require('../../netcodec');
+  assert.equal(decodeSnap(view.build([], mini).bytes).m.length, mini.length);
+});

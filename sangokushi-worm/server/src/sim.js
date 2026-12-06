@@ -396,6 +396,13 @@ class World {
   }
 
   // ---------- 전송용 ----------
+  // 미니맵용 머리 좌표 [id, x, y, ...]. 판 정보와 같은 주기로 스냅샷 바이너리 칸에 실린다.
+  miniMap() {
+    const out = [];
+    for (const w of this.worms.values()) if (w.alive) out.push(w.id, w.segs[0].x, w.segs[0].y);
+    return out;
+  }
+
   roundInfo() {
     const alive = [...this.worms.values()].filter(w => w.alive);
     return {
@@ -403,7 +410,6 @@ class World {
       left: Math.max(0, Math.round((this.phase === 'running' ? this.cfg.roundSec : this.endAt) - this.time)),
       owners: this.owners.slice(1), unify: { id: this.unify.id, sec: Math.round(this.unify.sec), need: this.cfg.unifyHoldSec },
       board: alive.sort((a, b) => this.power(b) - this.power(a)).slice(0, 10).map(w => [w.id, Math.round(this.power(w)), this.ownedCount(w.id)]),
-      mini: alive.map(w => [w.id, Math.round(w.segs[0].x), Math.round(w.segs[0].y)]),
       result: this.result,
     };
   }

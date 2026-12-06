@@ -27,7 +27,8 @@ class ClientView {
 
   // shared: 이번 틱에 이 클라이언트에게 갈 이벤트 [[type, payload], ...] (방이 모아서 넘겨준다)
   // 반환: { snap: 스냅샷 객체, bytes: 바이너리(부가 칸 포함), extras: 부가 칸에 실린 것 전부 }
-  build(shared = []) {
+  // mini: 이번 틱에 실을 미니맵 좌표 [id, x, y, ...] (없으면 생략)
+  build(shared = [], mini) {
     const world = this.world;
     if (this.round !== world.round) this.reset();
     this.tick++;
@@ -68,6 +69,7 @@ class ClientView {
     const mk = officers.join();
     if (mk !== this.meKey || this.tick % 10 === 0) { this.meKey = mk; extras.push(['me', { troops: me ? Math.round(me.troops) : 0, officers }]); }
     snap.x = extras;
+    if (mini) snap.m = mini;
     return { snap, bytes: encodeSnap(snap), extras };
   }
 }

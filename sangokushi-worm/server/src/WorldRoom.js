@@ -32,7 +32,7 @@ class WorldRoom extends Room {
     this.views.set(client.sessionId, new ClientView(this.world, client.sessionId));
     client.send('welcome', {
       sid: client.sessionId, name, roster: this.roster,
-      metas: [...this.world.worms.values()].map(w => this.world.meta(w)),
+      metas: [...this.world.worms.values()].map(w => this.world.meta(w)), mini: this.world.miniMap(),
       available: this.world.available(), info: this.world.roundInfo(),
     });
   }
@@ -54,14 +54,16 @@ class WorldRoom extends Room {
         shared.push(['round_start', { round: e.round, metas: [...this.world.worms.values()].map(w => this.world.meta(w)), available: this.world.available() }]);
       } else shared.push([e.type, e]);
     }
-    if (this.tickNo % 10 === 0) shared.push(['info', this.world.roundInfo()]);
+    const every = this.tickNo % 10 === 0;
+    if (every) shared.push(['info', this.world.roundInfo()]);
+    const mini = every ? this.world.miniMap() : undefined;   // 미니맵은 JSON이 아니라 바이너리 칸으로
     // 고를 수 있는 인물 목록은 잘 바뀌지 않으므로 바뀐 틱에만 싣는다
     const avail = this.world.available(), ak = JSON.stringify(avail);
     if (ak !== this.availKey) { this.availKey = ak; shared.push(['avail', avail]); }
     for (const c of this.clients) {
       const v = this.views.get(c.sessionId); if (!v) continue;
       const mine = personal.get(c.sessionId);
-      c.sendBytes('s', v.build(mine ? shared.concat(mine) : shared).bytes);
+      c.sendBytes('s', v.build(mine ? shared.concat(mine) : shared, mini).bytes);
     }
   }
 }
