@@ -31,15 +31,17 @@ header p{margin:0;font-size:14px;opacity:.75}
 #log{left:12px;bottom:12px;max-width:min(360px,60%);display:flex;flex-direction:column;gap:3px}
 #log div{background:var(--panel);padding:3px 9px;border-radius:5px;animation:fade 6s forwards}
 @keyframes fade{0%,80%{opacity:1}100%{opacity:0}}
-#top:empty,#board:empty{display:none}
+#top:empty,#board:empty,#roster:empty{display:none}
+#roster{left:12px;top:72px;display:flex;flex-wrap:wrap;gap:3px;max-width:min(300px,45%)}#roster span{width:28px;height:28px}
+.dex{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:14px 10px;margin-top:8px}.dex figure{margin:0;text-align:center;font-size:13px}.dex figure span{display:block;width:64px;height:64px;margin:0 auto 4px}.dex small{display:block;opacity:.65;font-size:12px}
 #mini{position:absolute;right:12px;bottom:12px;width:120px;height:120px}
 .overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(15,11,9,.86);color:#efe4cf;padding:20px;text-align:center;overflow:auto}
 .overlay h2{font:900 clamp(28px,5vw,48px)/1.05 "Noto Serif KR",serif;margin:0;color:var(--gold)}
 .overlay[hidden]{display:none}
 .lords{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:10px;width:min(980px,100%)}
-.lords button{all:unset;cursor:pointer;background:#231b15;border:1px solid #4a3a2a;border-radius:10px;padding:10px 12px;text-align:left;display:grid;grid-template-columns:40px 1fr;gap:4px 10px;align-items:center;min-height:44px}
+.lords button{all:unset;cursor:pointer;background:#231b15;border:1px solid #4a3a2a;border-radius:10px;padding:10px 12px;text-align:left;display:grid;grid-template-columns:48px 1fr;gap:4px 10px;align-items:center;min-height:44px}
 .lords button:hover,.lords button:focus-visible{border-color:var(--gold);outline:2px solid var(--gold);outline-offset:1px}
-.lords i{grid-row:span 2;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:900 20px/1 "Noto Serif KR",serif;font-style:normal;color:#15110e}
+.lords i{grid-row:span 2;width:48px;height:48px;display:block}.lords i svg,.dex svg,#roster svg{width:100%;height:100%;display:block}
 .lords small{opacity:.7;font-size:13px;white-space:nowrap}
 .btn{all:unset;cursor:pointer;background:var(--seal);color:#fff3dd;padding:12px 26px;border-radius:8px;font-weight:700;min-height:20px}
 .btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
@@ -50,7 +52,7 @@ header p{margin:0;font-size:14px;opacity:.75}
 .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:18px 32px}
 .rules p{margin:0}
 .note{font-size:13px;opacity:.7;margin-top:18px}
-@media(max-width:600px){#board{width:140px;font-size:12px}#mini{width:90px;height:90px}#top{font-size:12px}}
+@media(max-width:600px){#board{width:140px;font-size:12px}#roster{display:none}#mini{width:90px;height:90px}#top{font-size:12px}}
 @media (prefers-reduced-motion:reduce){#log div{animation:none}}
 </style>
 </head>
@@ -64,6 +66,7 @@ header p{margin:0;font-size:14px;opacity:.75}
   <canvas id="cv"></canvas>
   <div class="hud" id="top"></div>
   <div class="hud" id="board"></div>
+  <div class="hud" id="roster"></div>
   <div class="hud" id="log"></div>
   <canvas class="hud" id="mini" width="240" height="240"></canvas>
   <button id="boost" aria-label="돌격">돌격</button>
@@ -89,9 +92,12 @@ header p{margin:0;font-size:14px;opacity:.75}
     <p><b>조작:</b> 마우스나 터치로 방향을 정하고, 클릭·스페이스·돌격 버튼으로 가속합니다. 가속하면 군량이 줄어듭니다. 키보드는 ←/→로 선회합니다.</p>
     <p><b>승리:</b> 다른 군주를 모두 쓰러뜨리면 천하통일입니다. 전장 바깥 경계(만리장성 고리)에 닿으면 무너집니다.</p>
   </div>
+  <h3 style="margin-top:28px">장수 도감</h3>
+  <div class="dex" id="dex"></div>
   <p class="note">능력치는 임시 밸런스값입니다. 삼국지 14 공식 수치를 검증하지 못했으므로 data/generals.csv에서 직접 교체해서 쓰세요. 184년 세력 구도도 게임용으로 각색한 것입니다.</p>
 </section>
 
+<script src="portraits.js"></script>
 <script>
 {
 const FAC={
@@ -100,6 +106,7 @@ const FAC={
   yuan:{n:'원소군',c:'#e0b15a'},yuanshu:{n:'원술군',c:'#b49a3d'},gongsun:{n:'공손찬군',c:'#e9e6dc'},
   liubiao:{n:'유표군',c:'#2fb3a6'},liuyan:{n:'유언군',c:'#8c9ee0'},ma:{n:'마등군',c:'#d98a45'},tao:{n:'도겸군',c:'#a9bd55'}
 };
+const FC=g=>(FAC[g.faction]||{c:'#8a7a66'}).c;
 const R=3400, SP=6, cv=document.getElementById('cv'), ctx=cv.getContext('2d');
 const mini=document.getElementById('mini'), mctx=mini.getContext('2d');
 const $=id=>document.getElementById(id);
@@ -125,7 +132,7 @@ function addFood(x,y,v){foods.push({x,y,v,h:Math.random()*360})}
 function addToken(g,x,y){const p=x==null?randPos(300):{x,y};tokens.push({g,x:p.x,y:p.y,t:Math.random()*6})}
 
 function makeWorm(lord,isPlayer){
-  const p=randPos(700), a=Math.random()*Math.PI*2;
+  const p=randPos(isPlayer?2200:700), a=Math.random()*Math.PI*2;
   const w={lord,fac:lord.faction,officers:DATA.filter(g=>g.faction===lord.faction&&g.role==='officer'&&g.debut_year<=184),
     troops:40,ang:a,tgt:a,boost:false,alive:true,isPlayer,segs:[],ai:{t:0,goal:null}};
   for(let i=0;i<segCount(w);i++)w.segs.push({x:p.x-Math.cos(a)*i*SP,y:p.y-Math.sin(a)*i*SP});
@@ -259,9 +266,10 @@ function draw(){
     ctx.fillStyle=`hsl(${40+f.h%20},70%,${55+f.v*3}%)`;ctx.beginPath();ctx.arc(f.x,f.y,2.5+f.v*1.2,0,7);ctx.fill()}
   ctx.textAlign='center';ctx.textBaseline='middle';
   for(const t of tokens){t.t+=.05;const y=t.y+Math.sin(t.t)*3;
-    ctx.fillStyle='#2a1d12';ctx.strokeStyle='#d8b05a';ctx.lineWidth=2;ctx.beginPath();ctx.arc(t.x,y,16,0,7);ctx.fill();ctx.stroke();
-    ctx.fillStyle='#f3dca0';ctx.font='900 14px "Noto Serif KR",serif';ctx.fillText(t.g.name_zh[0],t.x,y+1);
-    ctx.font='700 12px "Noto Sans KR",sans-serif';ctx.fillText(t.g.name_ko,t.x,y+28)}
+    const im=Portrait.image(t.g,FC(t.g));
+    ctx.strokeStyle='#d8b05a';ctx.lineWidth=2;ctx.beginPath();ctx.arc(t.x,y,18,0,7);ctx.stroke();
+    if(im)ctx.drawImage(im,t.x-17,y-17,34,34);else{ctx.fillStyle='#f3dca0';ctx.font='900 14px "Noto Serif KR",serif';ctx.fillText(t.g.name_zh[0],t.x,y+1)}
+    ctx.font='700 12px "Noto Sans KR",sans-serif';ctx.fillText(t.g.name_ko,t.x,y+30)}
   for(const w of worms){if(!w.alive)continue;const r=rad(w),c=FAC[w.fac].c;
     for(let i=w.segs.length-1;i>=0;i--){const s=w.segs[i];
       ctx.fillStyle=i%5===0?'rgba(0,0,0,.35)':c;ctx.beginPath();ctx.arc(s.x,s.y,r,0,7);ctx.fill();
@@ -269,7 +277,8 @@ function draw(){
     const h=w.segs[0];
     ctx.fillStyle=c;ctx.beginPath();ctx.arc(h.x,h.y,r*1.35,0,7);ctx.fill();
     ctx.strokeStyle='rgba(255,245,220,.8)';ctx.lineWidth=2;ctx.stroke();
-    ctx.fillStyle='#15110e';ctx.font=`900 ${Math.round(r*1.5)}px "Noto Serif KR",serif`;ctx.fillText(w.lord.name_zh[0],h.x,h.y+1);
+    const im=Portrait.image(w.lord,c),hs=r*2.6;
+    if(im)ctx.drawImage(im,h.x-hs/2,h.y-hs/2,hs,hs);else{ctx.fillStyle='#15110e';ctx.font=`900 ${Math.round(r*1.5)}px "Noto Serif KR",serif`;ctx.fillText(w.lord.name_zh[0],h.x,h.y+1)}
     ctx.fillStyle=w.isPlayer?'#ffe7a8':'#efe4cf';ctx.font='700 13px "Noto Sans KR",sans-serif';
     ctx.fillText(`${w.lord.name_ko} ${Math.round(power(w))}`,h.x,h.y-r*1.35-12)}
   ctx.restore();
@@ -280,12 +289,14 @@ function draw(){
     mctx.arc(120+h.x/R*112,120+h.y/R*112,w.isPlayer?7:4.5,0,7);mctx.fill()}
 }
 
-let hudT=0,frame=0;
+let hudT=0,frame=0,lastRoster=null;
 function hud(){
   if(++hudT%10)return;
   const P=Math.round(power(player));
   $('top').innerHTML=`<b>${year}年</b> · ${esc(FAC[player.fac].n)}<br>전력 ${P} · 장수 ${player.officers.length}명 · 군량 ${Math.round(player.troops)}`;
   const rank=worms.filter(w=>w.alive).sort((a,b)=>power(b)-power(a));
+  const rk=player.officers.map(g=>g.id).join();if(rk!==lastRoster){lastRoster=rk;
+    $('roster').innerHTML=[player.lord,...player.officers].map(g=>`<span title="${esc(g.name_ko)}">${Portrait.svg(g,FAC[player.fac].c)}</span>`).join('')}
   $('board').innerHTML='<b>군웅 순위</b><ol>'+rank.slice(0,8).map(w=>`<li class="${w.isPlayer?'me':''}">${esc(w.lord.name_ko)} ${Math.round(power(w))}</li>`).join('')+'</ol>'+
     `<small>남은 군주 ${rank.length}명 · 재야 ${tokens.length}명</small>`;
 }
@@ -314,7 +325,8 @@ function showLords(){
   $('pickMsg').textContent='184년, 황건적이 봉기했다. 누구의 깃발 아래 천하를 다툴 것인가.';
   $('lords').innerHTML=lords.map(l=>{const offs=DATA.filter(g=>g.faction===l.faction&&g.role==='officer'&&g.debut_year<=184);
     const p=sum(l)+offs.reduce((a,g)=>a+sum(g),0);
-    return `<button data-id="${esc(l.id)}"><i style="background:${FAC[l.faction].c}">${esc(l.name_zh[0])}</i><span><b>${esc(l.name_ko)}</b> ${esc(l.name_zh)}</span><small>전력 ${p} · 장수 ${offs.length}명</small></button>`}).join('');
+    return `<button data-id="${esc(l.id)}"><i>${Portrait.svg(l,FAC[l.faction].c)}</i><span><b>${esc(l.name_ko)}</b> ${esc(l.name_zh)}</span><small>전력 ${p} · 장수 ${offs.length}명</small></button>`}).join('');
+  $('dex').innerHTML=DATA.map(g=>`<figure><span>${Portrait.svg(g,FC(g))}</span>${esc(g.name_ko)} ${esc(g.name_zh)}<small>${esc((FAC[g.faction]||{n:'재야'}).n)} · ${sum(g)}</small></figure>`).join('');
   $('lords').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>start(b.dataset.id)));
 }
 
