@@ -16,7 +16,8 @@
     zhaoyun: { beard: 'none', head: 'helm_silver' }, sunquan: { beard: 'full', eyes: 'green' },
     caocao: { beard: 'thin' }, simayi: { beard: 'thin' }, guojia: { beard: 'none' },
     dianwei: { beard: 'bristle', brow: 'fierce' }, xuchu: { fat: true, beard: 'none', brow: 'fierce' },
-    taishici: { beard: 'short' }, ganning: { head: 'bandana' }
+    taishici: { beard: 'short' }, ganning: { head: 'bandana' },
+    menghuo: { head: 'nanman', skin: '#b98a5e', beard: 'full', brow: 'fierce' }   // 남만왕
   };
   const SKIN = ['#e8c39e', '#deb48c', '#d3a47c', '#e2bb93'];
   const hash = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
@@ -94,6 +95,11 @@
     } else if (head === 'pheasant') {
       s += `<path d="M${32 - fw - 2} 26 Q32 ${top - 6} ${32 + fw + 2} 26 L${32 + fw} 23 Q32 ${top + 2} ${32 - fw} 23Z" fill="#d8b05a"/>`;
       s += `<path d="M28 ${top - 2} Q14 ${top - 18} 4 ${top - 6}" stroke="#7a2a20" stroke-width="2.6" fill="none"/><path d="M36 ${top - 2} Q50 ${top - 18} 60 ${top - 6}" stroke="#7a2a20" stroke-width="2.6" fill="none"/><circle cx="32" cy="${top - 2}" r="3" fill="#c8362b"/>`;
+    }
+    else if (head === 'nanman') {
+      s += `<path d="M${32 - fw - 1} 24 Q32 ${top - 4} ${32 + fw + 1} 24 L${32 + fw} 20 Q32 ${top + 1} ${32 - fw} 20Z" fill="#c8362b"/>`;
+      for (let i = -2; i <= 2; i++) s += `<path d="M${32 + i * 5} ${top + 1} L${32 + i * 8} ${top - 12}" stroke="${i % 2 ? '#d8b05a' : '#2f7d4a'}" stroke-width="3" stroke-linecap="round"/>`;
+      s += `<circle cx="${32 - fw - 1}" cy="33" r="2" fill="#d8b05a"/><circle cx="${32 + fw + 1}" cy="33" r="2" fill="#d8b05a"/>`;
     }
     if (o.fan) s += `<g transform="rotate(-20 12 50)"><path d="M12 62 L4 44 Q12 36 20 44Z" fill="#efe4cf" stroke="#b9ac94" stroke-width="1"/><path d="M12 62 V44 M12 62 L8 45 M12 62 L16 45" stroke="#b9ac94" stroke-width=".8"/></g>`;
     s += `</g></svg>`;

@@ -25,6 +25,7 @@ GRADES = {
  'lusu':'ACSSA','lvmeng':'AAABB','ganning':'ASCDC','huangzhong':'ASCCB','weiyan':'AACDD',
  'zhangxiu':'BACDC','zhanglu':'CDBAA','kongrong':'DEABA','simayi':'SCSSA','lusun':'SCSAA',
  'zhugeliang':'SDSSS','pangtong':'BDSBC','fazheng':'BDSBD','jiangwei':'AAABB',
+ 'menghuo':'BADDB',
 }
 RANGE = {'S':(90,99),'A':(78,89),'B':(64,77),'C':(48,63),'D':(28,47),'E':(10,27)}
 STATS = ['leadership','war','intel','politics','charm']
