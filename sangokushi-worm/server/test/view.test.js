@@ -63,7 +63,7 @@ test('군량은 새로 보인 것만 추가하고, 사라진 것은 삭제로 �
   assert.deepEqual(c.fd, [gone.id]);
 });
 
-test('토큰과 내 정보는 바뀔 때만 별도 메시지로 보낸다', () => {
+test('토큰과 내 정보는 바뀔 때만 스냅샷 부가 칸에 싣는다', () => {
   const { view } = setup();
   const types1 = view.build().extras.map(e => e[0]);
   assert.ok(types1.includes('tok') && types1.includes('me'));
@@ -78,4 +78,13 @@ test('바이너리 스냅샷은 몸통 동기화가 없는 틱에 1KB 미만', (
   for (let k = 0; k < 200; k++) { for (let j = 0; j < 3; j++) world.step(1); sizes.push(view.build().bytes.length); }
   const avg = sizes.reduce((a, b) => a + b, 0) / sizes.length;
   assert.ok(avg < 1024, `평균 ${avg.toFixed(0)}바이트`);
+});
+
+test('부가 칸(이벤트 목록)이 한글 포함 그대로 왕복하고, 없으면 4바이트만 쓴다', () => {
+  const { encodeSnap, decodeSnap } = require('../../netcodec');
+  const base = { t: 1, ack: 3, me: 0, c: [0, 0], w: [], fa: [], fd: [] };
+  const x = [['log', { text: '조조이(가) 원소을(를) 격파!' }], ['info', { phase: 'running', owners: [1, 0, 2] }]];
+  assert.deepEqual(decodeSnap(encodeSnap({ ...base, x })).x, x);
+  assert.equal(encodeSnap({ ...base, x: [] }).length, encodeSnap(base).length);
+  assert.deepEqual(decodeSnap(encodeSnap(base)).x, []);
 });

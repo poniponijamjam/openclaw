@@ -32,7 +32,7 @@ for (const [label, lord, minWorms, full] of [['한산한 시야 (맹획, 남중)
     if (!world.worms.get(world.players.get('a').wormId)) world.pick('a', world.available().frees[0] || world.available().lords[0]);
     oldB += pack(oldSnap(world, 'a')).length;
     const { bytes, extras, snap } = view.build();
-    newB += bytes.length + extras.reduce((a, [, p]) => a + pack(p).length, 0);
+    newB += bytes.length;            // 부가 칸(토큰·내 정보)이 스냅샷 안에 들어 있다
     worms += snap.w.length; ticks++;
   }
   const kb = b => (b / ticks * 20 / 1024).toFixed(1);

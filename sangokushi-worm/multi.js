@@ -136,33 +136,40 @@ function bind(r) {
     myName = m.name; info = m.info; available = m.available;
     $('join').hidden = true; showPick('출진할 인물을 고르라');
   });
-  r.onMessage('meta', e => metas.set(e.worm.id, e.worm));
-  r.onMessage('gone', e => metas.delete(e.id));
-  r.onMessage('log', e => log(e.text));
-  r.onMessage('s', bytes => applySnap(NetCodec.decodeSnap(bytes)));
-  r.onMessage('tok', t => { scene.tokens = t; });
-  r.onMessage('me', m => { scene.troops = m.troops; scene.officers = m.officers; });
-  r.onMessage('info', m => {
-    info = m; available = m.available;
-    if (!$('pick').hidden) renderPick();
+  // 서버는 틱마다 메시지 하나만 보낸다: 스냅샷 + 부가 칸(이벤트 목록). 이벤트를 먼저 순서대로 처리하고 스냅샷을 적용한다.
+  r.onMessage('s', bytes => {
+    const s = NetCodec.decodeSnap(bytes);
+    for (const [type, payload] of s.x) { const h = H[type]; if (h) h(payload); }
+    applySnap(s);
+  });
+  const H = {};
+  const on = (type, fn) => { H[type] = fn; };
+  on('meta', e => metas.set(e.worm.id, e.worm));
+  on('gone', e => metas.delete(e.id));
+  on('log', e => log(e.text));
+  on('tok', t => { scene.tokens = t; });
+  on('me', m => { scene.troops = m.troops; scene.officers = m.officers; });
+  on('avail', a => { available = a; if (!$('pick').hidden) renderPick(); });
+  on('info', m => {
+    info = m;
     if (m.phase === 'ended') showEnd(m); else $('end').hidden = true;
   });
   r.onMessage('picked', res => {
     if (res.ok) { $('pick').hidden = true; $('pickErr').textContent = ''; }
     else $('pickErr').textContent = res.err;
   });
-  r.onMessage('dead', d => {
+  on('dead', d => {
     const t = d.by ? `${d.by}에게 격파당했다` : '군세가 무너졌다';
     log(t + (d.joined.length ? ` · ${d.joined.join(', ')} 투항` : ''));
     available = d.available;
     setTimeout(() => showPick('재야에서 다시 일어서라', t + '. 남아 있는 재야 장수나 봇 군주로 곧바로 재출진할 수 있습니다.'), 900);
   });
-  r.onMessage('round_start', m => {
+  on('round_start', m => {
     metas = new Map(m.metas.map(x => [x.id, x])); available = m.available; scene = newScene();
     $('end').hidden = true; log(`제${m.round}판 시작. 184년, 천하가 다시 어지러워졌다.`);
     showPick('새 판이 시작됐다');
   });
-  r.onMessage('round_end', () => {});
+  on('round_end', () => {});
   r.onLeave(() => { $('join').hidden = false; $('joinErr').textContent = '서버와 연결이 끊겼습니다. 다시 입장하세요.'; });
 }
 

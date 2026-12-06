@@ -2,7 +2,8 @@
 // 클라이언트 한 명의 시야 상태. 이미 보낸 것을 기억해서 바뀐 것만 보낸다.
 //  - 지렁이: 매 틱 머리 위치만. 몸통 전체는 처음 보일 때와 RESYNC 틱마다(지렁이별로 엇갈려서) 한 번.
 //  - 군량: 시야에 새로 들어온 것만 추가, 먹혔거나 시야에서 벗어난 것은 id로 삭제.
-//  - 재야 장수 토큰, 내 장수 목록·군량: 바뀌었을 때만 별도 메시지.
+//  - 재야 장수 토큰, 내 장수 목록·군량: 바뀌었을 때만 부가 칸에 넣는다.
+//  - 방 전체 이벤트(로그·사망·판 정보 등)도 같은 스냅샷의 부가 칸에 실어서, 틱마다 메시지는 하나만 나간다.
 const { encodeSnap } = require('../../netcodec');
 
 const RESYNC = 40;                 // 20Hz 기준 2초
@@ -24,8 +25,9 @@ class ClientView {
     this.meKey = null;
   }
 
-  // 반환: { snap: 스냅샷 객체, bytes: 바이너리, extras: [[type, payload], ...] }
-  build() {
+  // shared: 이번 틱에 이 클라이언트에게 갈 이벤트 [[type, payload], ...] (방이 모아서 넘겨준다)
+  // 반환: { snap: 스냅샷 객체, bytes: 바이너리(부가 칸 포함), extras: 부가 칸에 실린 것 전부 }
+  build(shared = []) {
     const world = this.world;
     if (this.round !== world.round) this.reset();
     this.tick++;
@@ -58,13 +60,14 @@ class ClientView {
     for (const id of this.foods) if (!visible.has(id)) { fd.push(id); this.foods.delete(id); }
 
     const snap = { t: world.time, ack: p ? p.ack : 0, me: me ? me.id : 0, c: [c.x, c.y], w: worms, fa, fd };
-    const extras = [];
+    const extras = shared.slice();
     const tokens = world.tokens.filter(t => inView(t.x, t.y, 40)).map(t => [t.g.id, Math.round(t.x), Math.round(t.y)]);
     const tk = JSON.stringify(tokens);
     if (tk !== this.tokKey) { this.tokKey = tk; extras.push(['tok', tokens]); }
     const officers = me ? me.officers.map(g => g.id) : [];
     const mk = officers.join();
     if (mk !== this.meKey || this.tick % 10 === 0) { this.meKey = mk; extras.push(['me', { troops: me ? Math.round(me.troops) : 0, officers }]); }
+    snap.x = extras;
     return { snap, bytes: encodeSnap(snap), extras };
   }
 }

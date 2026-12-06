@@ -39,9 +39,18 @@ test('두 플레이어가 접속해 출진하고, 스냅샷과 판 정보를 받
     a.send('in', { a: 1.2, b: true });
     const snap = decodeSnap(await wait(a, 's', b => decodeSnap(b).me > 0));
     assert.ok(snap.w.some(w => w.i === snap.me));
-    const info = await wait(b, 'info');
+    // 판 정보는 따로 오지 않고 스냅샷 부가 칸에 실려 온다
+    const withInfo = decodeSnap(await wait(b, 's', m => decodeSnap(m).x.some(([t]) => t === 'info')));
+    const info = withInfo.x.find(([t]) => t === 'info')[1];
     assert.equal(info.phase, 'running');
     assert.equal(info.owners.length, 9);
+
+    // 1초 동안 받은 메시지 종류를 센다: 스냅샷 's'만 틱 수만큼 와야 한다
+    const counts = {};
+    for (const type of ['s', 'tok', 'me', 'info', 'log', 'meta', 'gone', 'dead', 'round_start', 'round_end']) a.onMessage(type, () => { counts[type] = (counts[type] || 0) + 1; });
+    await new Promise(r => setTimeout(r, 1000));
+    assert.deepEqual(Object.keys(counts), ['s'], `받은 종류: ${JSON.stringify(counts)}`);
+    assert.ok(counts.s >= 17 && counts.s <= 22, `초당 ${counts.s}개`);
 
     await a.leave(); await b.leave();
   } finally {

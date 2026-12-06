@@ -43,21 +43,26 @@ class WorldRoom extends Room {
     this.world.consumeInputs();
     for (let i = 0; i < SUBSTEPS; i++) this.world.step(1);
     this.tickNo++;
+    // 이번 틱의 이벤트를 모아 각 클라이언트의 스냅샷 부가 칸에 싣는다. 따로 보내던 로그·판 정보·사망 알림이
+    // 모두 같은 메시지로 가므로 클라이언트가 받는 메시지는 틱당 하나(초당 20개)다.
+    const shared = [], personal = new Map();
     for (const e of this.world.drainEvents()) {
       if (e.type === 'dead') {
-        const c = this.clients.find(c => c.sessionId === e.sid);
-        if (c) c.send('dead', { by: e.by, joined: e.joined, available: this.world.available() });
+        if (!personal.has(e.sid)) personal.set(e.sid, []);
+        personal.get(e.sid).push(['dead', { by: e.by, joined: e.joined, available: this.world.available() }]);
       } else if (e.type === 'round_start') {
-        this.broadcast('round_start', { round: e.round, metas: [...this.world.worms.values()].map(w => this.world.meta(w)), available: this.world.available() });
-      } else this.broadcast(e.type, e);
+        shared.push(['round_start', { round: e.round, metas: [...this.world.worms.values()].map(w => this.world.meta(w)), available: this.world.available() }]);
+      } else shared.push([e.type, e]);
     }
+    if (this.tickNo % 10 === 0) shared.push(['info', this.world.roundInfo()]);
+    // 고를 수 있는 인물 목록은 잘 바뀌지 않으므로 바뀐 틱에만 싣는다
+    const avail = this.world.available(), ak = JSON.stringify(avail);
+    if (ak !== this.availKey) { this.availKey = ak; shared.push(['avail', avail]); }
     for (const c of this.clients) {
       const v = this.views.get(c.sessionId); if (!v) continue;
-      const { bytes, extras } = v.build();
-      for (const [type, payload] of extras) c.send(type, payload);
-      c.sendBytes('s', bytes);
+      const mine = personal.get(c.sessionId);
+      c.sendBytes('s', v.build(mine ? shared.concat(mine) : shared).bytes);
     }
-    if (this.tickNo % 10 === 0) this.broadcast('info', { ...this.world.roundInfo(), available: this.world.available() });
   }
 }
 
