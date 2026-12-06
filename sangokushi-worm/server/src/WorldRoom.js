@@ -3,6 +3,7 @@
 const { Room } = require('colyseus');
 const { World } = require('./sim');
 const { loadRoster } = require('./data');
+const { ClientView } = require('./view');
 
 const TICK_MS = 50;          // 20Hz
 const SUBSTEPS = 3;          // 틱마다 1/60초 단계를 3번 → 빠른 지렁이도 몸통을 뚫고 지나가지 않게
@@ -13,6 +14,7 @@ class WorldRoom extends Room {
     this.roster = loadRoster();
     this.world = new World(this.roster, { cfg: options.cfg });
     this.tickNo = 0;
+    this.views = new Map();      // sessionId -> ClientView
     this.onMessage('pick', (client, msg) => {
       const r = this.world.pick(client.sessionId, String(msg && msg.id || ''));
       client.send('picked', r);
@@ -27,6 +29,7 @@ class WorldRoom extends Room {
   onJoin(client, options = {}) {
     const name = String(options.name || '').replace(/[<>&"']/g, '').trim().slice(0, 12) || `무명${Math.floor(Math.random() * 900 + 100)}`;
     this.world.join(client.sessionId, name);
+    this.views.set(client.sessionId, new ClientView(this.world, client.sessionId));
     client.send('welcome', {
       sid: client.sessionId, name, roster: this.roster,
       metas: [...this.world.worms.values()].map(w => this.world.meta(w)),
@@ -34,7 +37,7 @@ class WorldRoom extends Room {
     });
   }
 
-  onLeave(client) { this.world.leave(client.sessionId); }
+  onLeave(client) { this.world.leave(client.sessionId); this.views.delete(client.sessionId); }
 
   tick() {
     for (let i = 0; i < SUBSTEPS; i++) this.world.step(1);
@@ -47,7 +50,12 @@ class WorldRoom extends Room {
         this.broadcast('round_start', { round: e.round, metas: [...this.world.worms.values()].map(w => this.world.meta(w)), available: this.world.available() });
       } else this.broadcast(e.type, e);
     }
-    for (const c of this.clients) c.send('snap', this.world.snapshotFor(c.sessionId));
+    for (const c of this.clients) {
+      const v = this.views.get(c.sessionId); if (!v) continue;
+      const { bytes, extras } = v.build();
+      for (const [type, payload] of extras) c.send(type, payload);
+      c.sendBytes('s', bytes);
+    }
     if (this.tickNo % 10 === 0) this.broadcast('info', { ...this.world.roundInfo(), available: this.world.available() });
   }
 }

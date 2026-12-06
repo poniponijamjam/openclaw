@@ -6,7 +6,7 @@ const out = process.argv[2] || '.';
 (async () => {
   const PORT = 26100, server = createServer(); await server.listen(PORT);
   const b = await chromium.launch(); const errs = [];
-  const page = async (nick, pick) => {
+  const page = async (nick, pick) => { console.log('open', nick);
     const p = await b.newPage({ viewport: { width: 1280, height: 800 } });
     p.on('pageerror', e => errs.push(`${nick}: ${e.message}`));
     let bytes = 0, frames = 0;
@@ -15,7 +15,7 @@ const out = process.argv[2] || '.';
     await p.fill('#nick', nick); await p.click('#joinForm button');
     await p.waitForSelector('#pick:not([hidden]) .lords button');
     await p.click(`.lords button[data-id=${pick}]`);
-    await p.waitForSelector('#pick', { state: 'hidden' });
+    await p.waitForSelector('#pick', { state: 'hidden', timeout: 10000 }).catch(async e => { console.log('pick err:', await p.locator('#pickErr').innerText(), errs); throw e; });
     return { p, stat: () => ({ bytes, frames }) };
   };
   const A = await page('관전자갑', 'caocao'), B = await page('을', 'zhaoyun');

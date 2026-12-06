@@ -43,6 +43,7 @@ class World {
     this.round++;
     this.worms = new Map();
     this.foods = [];
+    this.foodSeq = 0;          // 군량마다 고유 id → 클라이언트에 변경분만 보낼 수 있다
     this.tokens = [];
     this.events = [];          // {type, ...} — 방(room)이 꺼내서 클라이언트에 보낸다
     this.frame = 0;
@@ -77,7 +78,8 @@ class World {
     if (d > m) { x *= m / d; y *= m / d; }
     return { x, y };
   }
-  addRandomFood() { const p = this.randPos(40); this.foods.push({ x: p.x, y: p.y, v: this.rnd(1, 3) }); }
+  addFood(x, y, v) { this.foods.push({ id: ++this.foodSeq, x, y, v }); }
+  addRandomFood() { const p = this.randPos(40); this.addFood(p.x, p.y, this.rnd(1, 3)); }
   addToken(g, x, y) { const p = x == null ? this.regPos(g.home, 800) : { x, y }; this.tokens.push({ g, x: p.x, y: p.y }); }
 
   spawnWorm(lord, fac, owner, facName) {
@@ -98,6 +100,7 @@ class World {
     w.officers = w.officers.filter(g => !taken.has(g.id));
     const n = this.segCount(w);
     for (let i = 0; i < n; i++) w.segs.push({ x: p.x - Math.cos(a) * i * SP, y: p.y - Math.sin(a) * i * SP });
+    w.path = w.segs.flatMap(s => [s.x, s.y]);   // 머리가 지나온 길. 몸통 마디는 이 길 위에 SP 간격으로 놓인다
     this.worms.set(w.id, w);
     this.emit({ type: 'meta', worm: this.meta(w) });
     return w;
@@ -214,14 +217,9 @@ class World {
     if (can) w.troops -= (0.35 - this.avg(w, 'politics') / 600) * dt;
     w.troops += (this.avg(w, 'politics') / 9000 + this.ownedCount(w.id) * 0.02) * dt;
     const h = w.segs[0];
-    h.x += Math.cos(w.ang) * sp; h.y += Math.sin(w.ang) * sp;
-    for (let i = 1; i < w.segs.length; i++) {
-      const a = w.segs[i - 1], b = w.segs[i], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
-      if (l > SP) { b.x = a.x + dx / l * SP; b.y = a.y + dy / l * SP; }
-    }
-    const n = this.segCount(w);
-    while (w.segs.length < n) { const t = w.segs[w.segs.length - 1]; w.segs.push({ x: t.x, y: t.y }); }
-    if (w.segs.length > n) w.segs.length = Math.max(n, 10);
+    const nx = h.x + Math.cos(w.ang) * sp, ny = h.y + Math.sin(w.ang) * sp;
+    w.path.unshift(nx, ny);
+    this.layoutBody(w, this.segCount(w));
     const r = this.rad(w);
     for (let i = this.foods.length - 1; i >= 0; i--) {
       const f = this.foods[i];
@@ -236,6 +234,26 @@ class World {
         this.emit({ type: 'log', text: `${w.lord.name_ko}, ${t.g.name_ko}을(를) 등용!`, near: { x: h.x, y: h.y } });
       }
     }
+  }
+
+  // 몸통 마디를 머리가 지나온 길(path) 위에 SP 간격으로 배치한다. 클라이언트도 같은 방식으로 그리므로 화면과 판정이 일치한다.
+  // 길이가 늘어날 때는 길이 모자라 꼬리가 제자리에 머물고, 줄어들 때는 꼬리부터 잘린다.
+  layoutBody(w, n) {
+    const path = w.path, segs = w.segs;
+    if (segs.length > n) segs.length = Math.max(n, 10);
+    let k = 0;
+    const put = (x, y) => { if (k < segs.length) { segs[k].x = x; segs[k].y = y; } else segs.push({ x, y }); k++; };
+    put(path[0], path[1]);
+    let acc = 0, target = SP, i = 2;
+    for (; i < path.length && k < n; i += 2) {
+      const ax = path[i - 2], ay = path[i - 1], dx = path[i] - ax, dy = path[i + 1] - ay, d = Math.hypot(dx, dy);
+      while (acc + d >= target && k < n) { const t = (target - acc) / (d || 1); put(ax + dx * t, ay + dy * t); target += SP; }
+      acc += d;
+    }
+    const last = segs[k - 1];
+    while (k < n) put(last.x, last.y);
+    segs.length = n;
+    if (path.length > i + 2) path.length = i + 2;        // 꼬리 뒤로 남은 길은 버린다
   }
 
   steerAI(w) {
@@ -298,7 +316,7 @@ class World {
   kill(w, by) {
     if (!w.alive) return;
     w.alive = false;
-    w.segs.forEach((s, i) => { if (i % 2 === 0) this.foods.push({ x: s.x + this.rnd(-6, 6), y: s.y + this.rnd(-6, 6), v: 2 + w.troops / w.segs.length * 2 }); });
+    w.segs.forEach((s, i) => { if (i % 2 === 0) this.addFood(s.x + this.rnd(-6, 6), s.y + this.rnd(-6, 6), 2 + w.troops / w.segs.length * 2); });
     // 장수 투항: 쓰러뜨린 군주의 매력에 비례한 확률로 그 자리에서 투항, 실패하면 재야로 흩어진다
     const losers = [...w.officers];
     const lordIsOfficer = this.byId.get(w.lord.id)?.role === 'officer';
@@ -369,25 +387,6 @@ class World {
   }
 
   // ---------- 전송용 ----------
-  snapshotFor(sid, view = { w: 1500, h: 1100 }) {
-    const p = this.players.get(sid);
-    const me = p && this.worms.get(p.wormId);
-    const c = me ? me.segs[0] : (p && p.lastDeath) || { x: 0, y: 0 };
-    const inView = (x, y, m = 0) => Math.abs(x - c.x) < view.w + m && Math.abs(y - c.y) < view.h + m;
-    const worms = [];
-    for (const w of this.worms.values()) {
-      if (!w.alive || !w.segs.some((s, i) => i % 8 === 0 && inView(s.x, s.y, 60))) continue;
-      const b = [];
-      for (let i = 0; i < w.segs.length; i += 3) b.push(Math.round(w.segs[i].x), Math.round(w.segs[i].y));
-      worms.push({ i: w.id, a: +w.ang.toFixed(2), p: Math.round(this.power(w)), r: +this.rad(w).toFixed(1), b, pr: this.protectedNow(w) ? 1 : 0, o: w.officers.length });
-    }
-    const foods = [];
-    for (const f of this.foods) if (inView(f.x, f.y)) foods.push(Math.round(f.x), Math.round(f.y), Math.round(f.v * 10) / 10);
-    const tokens = this.tokens.filter(t => inView(t.x, t.y, 40)).map(t => [t.g.id, Math.round(t.x), Math.round(t.y)]);
-    return { t: +this.time.toFixed(2), me: me ? me.id : 0, c: [Math.round(c.x), Math.round(c.y)], w: worms, f: foods, k: tokens,
-      troops: me ? Math.round(me.troops) : 0, officers: me ? me.officers.map(g => g.id) : [] };
-  }
-
   roundInfo() {
     const alive = [...this.worms.values()].filter(w => w.alive);
     return {

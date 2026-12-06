@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Client } = require('@colyseus/sdk');
 const { createServer } = require('../src/index');
+const { decodeSnap } = require('../../netcodec');
 
 const PORT = 25670 + Math.floor(Math.random() * 200);
 const wait = (room, type, pred = () => true, ms = 4000) => new Promise((res, rej) => {
@@ -36,7 +37,7 @@ test('두 플레이어가 접속해 출진하고, 스냅샷과 판 정보를 받
     assert.equal((await wait(b, 'picked')).ok, true);
 
     a.send('in', { a: 1.2, b: true });
-    const snap = await wait(a, 'snap', s => s.me > 0);
+    const snap = decodeSnap(await wait(a, 's', b => decodeSnap(b).me > 0));
     assert.ok(snap.w.some(w => w.i === snap.me));
     const info = await wait(b, 'info');
     assert.equal(info.phase, 'running');

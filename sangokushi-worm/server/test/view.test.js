@@ -1,0 +1,81 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { World } = require('../src/sim');
+const { loadRoster } = require('../src/data');
+const { ClientView, RESYNC } = require('../src/view');
+const { encodeSnap, decodeSnap } = require('../../netcodec');
+
+const roster = loadRoster();
+const seeded = (seed = 1) => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+const setup = () => {
+  const world = new World(roster, { rng: seeded(3) });
+  world.join('a', '갑'); world.pick('a', 'menghuo');
+  return { world, view: new ClientView(world, 'a') };
+};
+
+test('인코딩 후 디코딩하면 같은 값이 나온다 (좌표는 0.25px, 각도는 0.0001rad 단위)', () => {
+  const s = { t: 12.5, me: 7, c: [100, -200], fa: [5, 10, -20, 2.5, 70000, 3000, 3000, 1], fd: [3, 4],
+    w: [{ i: 7, x: 123.26, y: -45.5, a: 1.2345, n: 88, p: 410, r: 8.75, pr: true, body: [1, 2, -3, -4] },
+        { i: 9, x: -3000, y: 2999.75, a: -3.1, n: 240, p: 3000, r: 25, pr: false }] };
+  const d = decodeSnap(encodeSnap(s));
+  assert.equal(d.t, 12.5); assert.equal(d.me, 7); assert.deepEqual(d.c, [100, -200]);
+  assert.equal(d.w[0].x, 123.25); assert.equal(d.w[0].y, -45.5); assert.ok(Math.abs(d.w[0].a - 1.2345) < 1e-4);
+  assert.equal(d.w[0].pr, true); assert.deepEqual(d.w[0].body, [1, 2, -3, -4]);
+  assert.equal(d.w[1].body, undefined); assert.equal(d.w[1].n, 240); assert.equal(d.w[1].r, 25);
+  assert.deepEqual(d.fa, [5, 10, -20, 2.5, 70000, 3000, 3000, 1]); assert.deepEqual(d.fd, [3, 4]);
+});
+
+test('디코더는 더 큰 버퍼의 일부(subarray)도 읽는다', () => {
+  const b = encodeSnap({ t: 1, me: 1, c: [0, 0], w: [], fa: [], fd: [] });
+  const big = new Uint8Array(b.length + 5); big.set(b, 5);
+  assert.equal(decodeSnap(big.subarray(5)).me, 1);
+});
+
+test('몸통은 처음 보일 때만 보내고, 다음 틱부터는 머리만 보낸다', () => {
+  const { world, view } = setup();
+  const first = view.build().snap;
+  assert.ok(first.w.length > 0 && first.w.every(w => w.body));
+  world.step(1);
+  const second = view.build().snap;
+  const withBody = second.w.filter(w => w.body);
+  assert.ok(withBody.length <= Math.ceil(second.w.length / RESYNC) + 1, '재동기화 대상만 몸통을 보낸다');
+});
+
+test('모든 지렁이는 2초 안에 한 번씩 몸통 전체를 다시 보낸다', () => {
+  const { world, view } = setup();
+  view.build();
+  const got = new Set();
+  for (let k = 0; k < RESYNC; k++) { world.step(1); for (const w of view.build().snap.w) if (w.body) got.add(w.i); }
+  const visible = view.build().snap.w.map(w => w.i);
+  for (const id of visible) assert.ok(got.has(id), `지렁이 ${id}`);
+});
+
+test('군량은 새로 보인 것만 추가하고, 사라진 것은 삭제로 알린다', () => {
+  const { world, view } = setup();
+  const a = view.build().snap;
+  assert.ok(a.fa.length > 0);
+  const b = view.build().snap;
+  assert.equal(b.fa.length, 0, '변화가 없으면 다시 보내지 않는다');
+  const gone = world.foods.find(f => view.foods.has(f.id));
+  world.foods = world.foods.filter(f => f !== gone);
+  const c = view.build().snap;
+  assert.deepEqual(c.fd, [gone.id]);
+});
+
+test('토큰과 내 정보는 바뀔 때만 별도 메시지로 보낸다', () => {
+  const { view } = setup();
+  const types1 = view.build().extras.map(e => e[0]);
+  assert.ok(types1.includes('tok') && types1.includes('me'));
+  const types2 = view.build().extras.map(e => e[0]);
+  assert.ok(!types2.includes('tok'));
+});
+
+test('바이너리 스냅샷은 몸통 동기화가 없는 틱에 1KB 미만', () => {
+  const { world, view } = setup();
+  view.build();
+  const sizes = [];
+  for (let k = 0; k < 200; k++) { for (let j = 0; j < 3; j++) world.step(1); sizes.push(view.build().bytes.length); }
+  const avg = sizes.reduce((a, b) => a + b, 0) / sizes.length;
+  assert.ok(avg < 1024, `평균 ${avg.toFixed(0)}바이트`);
+});

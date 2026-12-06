@@ -16,8 +16,40 @@ const regCenter = n => { const c = (n - 1) % 3, r = 2 - Math.floor((n - 1) / 3);
 const regionOf = (x, y) => { const c = Math.max(0, Math.min(2, Math.floor((x + CELL * 1.5) / CELL))), r = Math.max(0, Math.min(2, Math.floor((y + CELL * 1.5) / CELL))); return (2 - r) * 3 + c + 1; };
 
 const cv = $('cv'), ctx = cv.getContext('2d'), mini = $('mini'), mctx = mini.getContext('2d');
-let room = null, roster = new Map(), metas = new Map(), snaps = [], info = null, available = { lords: [], frees: [] };
+let room = null, roster = new Map(), metas = new Map(), scene = newScene(), info = null, available = { lords: [], frees: [] };
 let W = 0, H = 0, DPR = 1, zoom = 1, mouse = { x: 0, y: 0, down: false }, keys = {}, myName = '', lastRoster = '';
+
+function newScene() { return { me: 0, c: [0, 0], worms: new Map(), foods: new Map(), tokens: [], troops: 0, officers: [] }; }
+
+// ---------- 스냅샷 적용: 머리만 받아서 몸통 궤적을 이어 그린다 ----------
+const SP = 6, TICK = 50;
+function trim(t, L) {
+  let acc = 0;
+  for (let i = 2; i < t.length; i += 2) {
+    const d = Math.hypot(t[i] - t[i - 2], t[i + 1] - t[i - 1]);
+    if (acc + d >= L) { const k = (L - acc) / (d || 1); t[i] = t[i - 2] + (t[i] - t[i - 2]) * k; t[i + 1] = t[i - 1] + (t[i + 1] - t[i - 1]) * k; t.length = i + 2; return; }
+    acc += d;
+  }
+}
+function headAt(st, now) { const k = Math.max(0, Math.min(1, (now - st.at) / TICK)); return { x: st.prev.x + (st.head.x - st.prev.x) * k, y: st.prev.y + (st.head.y - st.prev.y) * k }; }
+function applySnap(s) {
+  const now = performance.now(), seen = new Set();
+  scene.me = s.me; scene.c = s.c;
+  for (const w of s.w) {
+    seen.add(w.i);
+    let st = scene.worms.get(w.i);
+    if (!st) { st = { head: { x: w.x, y: w.y }, prev: { x: w.x, y: w.y }, at: now, trail: [w.x, w.y] }; scene.worms.set(w.i, st); }
+    st.prev = headAt(st, now); st.head = { x: w.x, y: w.y }; st.at = now;
+    Object.assign(st, { i: w.i, a: w.a, n: w.n, p: w.p, r: w.r, pr: w.pr });
+    if (w.body) st.trail = w.body.slice();
+    else if (Math.hypot(st.trail[0] - w.x, st.trail[1] - w.y) > 1) st.trail.unshift(w.x, w.y);
+    else { st.trail[0] = w.x; st.trail[1] = w.y; }
+    trim(st.trail, (w.n - 1) * SP);
+  }
+  for (const id of scene.worms.keys()) if (!seen.has(id)) scene.worms.delete(id);
+  for (let k = 0; k < s.fa.length; k += 4) scene.foods.set(s.fa[k], [s.fa[k + 1], s.fa[k + 2], s.fa[k + 3]]);
+  for (const id of s.fd) scene.foods.delete(id);
+}
 
 function color(meta) {
   if (!meta) return '#888';
@@ -55,7 +87,9 @@ function bind(r) {
   r.onMessage('meta', e => metas.set(e.worm.id, e.worm));
   r.onMessage('gone', e => metas.delete(e.id));
   r.onMessage('log', e => log(e.text));
-  r.onMessage('snap', s => { s.at = performance.now(); snaps.push(s); if (snaps.length > 12) snaps.shift(); });
+  r.onMessage('s', bytes => applySnap(NetCodec.decodeSnap(bytes)));
+  r.onMessage('tok', t => { scene.tokens = t; });
+  r.onMessage('me', m => { scene.troops = m.troops; scene.officers = m.officers; });
   r.onMessage('info', m => {
     info = m; available = m.available;
     if (!$('pick').hidden) renderPick();
@@ -72,7 +106,7 @@ function bind(r) {
     setTimeout(() => showPick('재야에서 다시 일어서라', t + '. 남아 있는 재야 장수나 봇 군주로 곧바로 재출진할 수 있습니다.'), 900);
   });
   r.onMessage('round_start', m => {
-    metas = new Map(m.metas.map(x => [x.id, x])); available = m.available; snaps = [];
+    metas = new Map(m.metas.map(x => [x.id, x])); available = m.available; scene = newScene();
     $('end').hidden = true; log(`제${m.round}판 시작. 184년, 천하가 다시 어지러워졌다.`);
     showPick('새 판이 시작됐다');
   });
@@ -118,31 +152,13 @@ addEventListener('keydown', e => { keys[e.key] = true; if (e.key === ' ' && e.ta
 addEventListener('keyup', e => keys[e.key] = false);
 let lastAng = 0;
 setInterval(() => {
-  if (!room || !snaps.length || !snaps[snaps.length - 1].me) return;
-  const me = snaps[snaps.length - 1].w.find(w => w.i === snaps[snaps.length - 1].me);
+  if (!room || !scene.me) return;
+  const me = scene.worms.get(scene.me);
   let a = Math.atan2(mouse.y - H / 2, mouse.x - W / 2);
   if (keys.ArrowLeft) a = (me ? me.a : lastAng) - 0.5; else if (keys.ArrowRight) a = (me ? me.a : lastAng) + 0.5;
   lastAng = a;
   room.send('in', { a: +a.toFixed(3), b: mouse.down || !!keys[' '] });
 }, 50);
-
-// ---------- 보간 ----------
-function frame() {
-  if (!snaps.length) return null;
-  const last = snaps[snaps.length - 1];
-  const rt = last.t - 0.1 + Math.min(0.15, (performance.now() - last.at) / 1000);
-  let a = snaps[0], b = last;
-  for (let i = 0; i < snaps.length - 1; i++) if (snaps[i].t <= rt && snaps[i + 1].t >= rt) { a = snaps[i]; b = snaps[i + 1]; break; }
-  const k = b.t > a.t ? Math.max(0, Math.min(1, (rt - a.t) / (b.t - a.t))) : 1;
-  const prev = new Map(a.w.map(w => [w.i, w]));
-  const worms = b.w.map(w => {
-    const p = prev.get(w.i);
-    if (!p || p.b.length !== w.b.length) return w;
-    const body = w.b.map((v, i) => p.b[i] + (v - p.b[i]) * k);
-    return { ...w, b: body };
-  });
-  return { ...b, w: worms };
-}
 
 // ---------- 그리기 ----------
 function resize() { const r = st.getBoundingClientRect(); DPR = Math.min(2, devicePixelRatio || 1); W = r.width; H = r.height; cv.width = W * DPR; cv.height = H * DPR; }
@@ -151,9 +167,10 @@ addEventListener('resize', resize); resize();
 function draw() {
   requestAnimationFrame(draw);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.fillStyle = '#15110e'; ctx.fillRect(0, 0, W, H);
-  const f = frame(); if (!f) return;
-  const me = f.w.find(w => w.i === f.me);
-  const c = me ? { x: me.b[0], y: me.b[1] } : { x: f.c[0], y: f.c[1] };
+  const f = scene, now = performance.now();
+  if (!f.worms.size && !f.me) return;
+  const me = f.worms.get(f.me);
+  const c = me ? headAt(me, now) : { x: f.c[0], y: f.c[1] };
   const target = (me ? Math.max(0.5, 1.05 - me.p / 6000) : 0.8) * Math.min(1, W / 900 + 0.25);
   zoom += (target - zoom) * 0.05;
   ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(zoom, zoom); ctx.translate(-c.x, -c.y);
@@ -174,23 +191,27 @@ function draw() {
     ctx.fillText(m ? `${n} · ${facName(m)}` : `${n}`, o.x, o.y - 150);
   }
   ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 26; ctx.setLineDash([30, 12]); ctx.beginPath(); ctx.arc(0, 0, R + 13, 0, 7); ctx.stroke(); ctx.setLineDash([]);
-  for (let i = 0; i < f.f.length; i += 3) { const v = f.f[i + 2]; ctx.fillStyle = `hsl(48,70%,${55 + v * 3}%)`; ctx.beginPath(); ctx.arc(f.f[i], f.f[i + 1], 2.5 + v * 1.2, 0, 7); ctx.fill(); }
-  for (const [id, x, y] of f.k) {
+  for (const [x, y, v] of f.foods.values()) { ctx.fillStyle = `hsl(48,70%,${55 + v * 3}%)`; ctx.beginPath(); ctx.arc(x, y, 2.5 + v * 1.2, 0, 7); ctx.fill(); }
+  for (const [id, x, y] of f.tokens) {
     const g = roster.get(id); if (!g) continue;
     const im = Portrait.image(g, (FAC[g.faction] || { c: '#8a7a66' }).c);
     ctx.strokeStyle = '#d8b05a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 18, 0, 7); ctx.stroke();
     if (im) ctx.drawImage(im, x - 17, y - 17, 34, 34);
     ctx.fillStyle = '#f3dca0'; ctx.font = '700 12px "Noto Sans KR",sans-serif'; ctx.fillText(g.name_ko, x, y + 30);
   }
-  for (const w of f.w) {
-    const m = metas.get(w.i), col = color(m), r = w.r;
+  for (const w of f.worms.values()) {
+    const m = metas.get(w.i), col = color(m), r = w.r, hd = headAt(w, now), t = w.trail;
     ctx.globalAlpha = w.pr ? 0.55 : 1;
     // 몸통: 굵은 선 하나로 그리고, 마디 무늬만 점으로 덧그린다
     ctx.strokeStyle = col; ctx.lineWidth = r * 2; ctx.lineCap = ctx.lineJoin = 'round';
-    ctx.beginPath(); ctx.moveTo(w.b[0], w.b[1]); for (let i = 2; i < w.b.length; i += 2) ctx.lineTo(w.b[i], w.b[i + 1]); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(hd.x, hd.y); for (let i = 2; i < t.length; i += 2) ctx.lineTo(t[i], t[i + 1]); ctx.stroke();
     ctx.fillStyle = 'rgba(0,0,0,.28)';
-    for (let i = 4; i < w.b.length; i += 4) { ctx.beginPath(); ctx.arc(w.b[i], w.b[i + 1], r * 0.55, 0, 7); ctx.fill(); }
-    const hx = w.b[0], hy = w.b[1];
+    for (let i = 2, acc = 0, next = 24; i < t.length; i += 2) {           // 24px마다 마디 무늬
+      const d = Math.hypot(t[i] - t[i - 2], t[i + 1] - t[i - 1]);
+      while (acc + d >= next) { const k = (next - acc) / (d || 1); ctx.beginPath(); ctx.arc(t[i - 2] + (t[i] - t[i - 2]) * k, t[i - 1] + (t[i + 1] - t[i - 1]) * k, r * 0.55, 0, 7); ctx.fill(); next += 24; }
+      acc += d;
+    }
+    const hx = hd.x, hy = hd.y;
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, hy, r * 1.35, 0, 7); ctx.fill();
     ctx.strokeStyle = w.i === f.me ? '#ffe7a8' : 'rgba(255,245,220,.8)'; ctx.lineWidth = w.i === f.me ? 3 : 2; ctx.stroke();
     if (m) { const im = Portrait.image(m.lord, col), hs = r * 2.6; if (im) ctx.drawImage(im, hx - hs / 2, hy - hs / 2, hs, hs); }
@@ -210,7 +231,7 @@ function hud(f, me) {
   const mm = Math.floor(info.left / 60), ss = String(info.left % 60).padStart(2, '0');
   let html = `<b>${info.year}年</b> · ${mm}:${ss} 남음`;
   if (me && meta) {
-    const reg = regionOf(me.b[0], me.b[1]), owned = info.owners.filter(o => o === me.i).length;
+    const hd = headAt(me, performance.now()), reg = regionOf(hd.x, hd.y), owned = info.owners.filter(o => o === me.i).length;
     html += `<br>${esc(facName(meta))} · ${reg} ${REG[reg][1]} · 전력 ${me.p} · 장악 ${owned}칸 · 군량 ${f.troops}`;
   } else html += '<br>관전 중';
   if (info.unify.id) {
@@ -219,7 +240,7 @@ function hud(f, me) {
   }
   $('top').hidden = false; $('top').innerHTML = html;
   $('board').hidden = false;
-  $('board').innerHTML = '<b>군웅 순위</b><ol>' + info.board.map(([id, p, n]) => `<li class="${id === f.me ? 'me' : ''}">${esc(label(metas.get(id)))} ${p}${n ? ` · ${n}칸` : ''}</li>`).join('') + '</ol>';
+  $('board').innerHTML = '<b>군웅 순위</b><ol>' + info.board.filter(([id]) => metas.has(id)).map(([id, p, n]) => `<li class="${id === f.me ? 'me' : ''}">${esc(label(metas.get(id)))} ${p}${n ? ` · ${n}칸` : ''}</li>`).join('') + '</ol>';
   const key = (meta ? meta.lord.id : '') + '|' + f.officers.join();
   if (key !== lastRoster) {
     lastRoster = key;

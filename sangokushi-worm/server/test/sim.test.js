@@ -150,16 +150,6 @@ test('살아 있는 지렁이가 적으면 황건 잔당 봇을 채운다', () =
   assert.ok([...world.worms.values()].some(w => w.lord.id.startsWith('remnant')));
 });
 
-test('스냅샷은 시야 안의 지렁이만 담는다', () => {
-  const world = make();
-  world.join('a', '갑');
-  world.pick('a', 'menghuo');
-  const snap = world.snapshotFor('a');
-  assert.ok(snap.me > 0);
-  assert.ok(snap.w.some(w => w.i === snap.me));
-  assert.ok(snap.w.length < world.worms.size, '먼 지역의 지렁이는 빠진다');
-});
-
 test('1분 동안 돌려도 오류 없이 진행된다', () => {
   const world = make();
   world.join('a', '갑'); world.pick('a', 'sunjian');
