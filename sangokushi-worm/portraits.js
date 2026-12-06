@@ -17,7 +17,10 @@
     caocao: { beard: 'thin' }, simayi: { beard: 'thin' }, guojia: { beard: 'none' },
     dianwei: { beard: 'bristle', brow: 'fierce' }, xuchu: { fat: true, beard: 'none', brow: 'fierce' },
     taishici: { beard: 'short' }, ganning: { head: 'bandana' },
-    menghuo: { head: 'nanman', skin: '#b98a5e', beard: 'full', brow: 'fierce' }   // 남만왕
+    menghuo: { head: 'nanman', skin: '#b98a5e', beard: 'full', brow: 'fierce' },  // 남만왕
+    zhurong: { head: 'nanman', skin: '#c4936a', beard: 'none', female: true },    // 축융부인
+    mengyou: { head: 'nanman', skin: '#b98a5e', beard: 'short' },
+    wutugu:  { head: 'nanman', skin: '#8c6446', beard: 'bristle', brow: 'fierce', fat: true }  // 오과국왕
   };
   const SKIN = ['#e8c39e', '#deb48c', '#d3a47c', '#e2bb93'];
   const hash = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
@@ -57,6 +60,7 @@
     }
     s += `<rect x="28" y="38" width="8" height="8" fill="${shade(skin, -0.12)}"/>`;
     if (o.ears) s += `<ellipse cx="${32 - fw - 1}" cy="31" rx="3.4" ry="6" fill="${skin}"/><ellipse cx="${32 + fw + 1}" cy="31" rx="3.4" ry="6" fill="${skin}"/>`;
+    if (o.female) s += `<path d="M${32 - fw - 3} 24 Q${32 - fw - 6} 50 ${32 - fw + 1} 58 L${32 + fw - 1} 58 Q${32 + fw + 6} 50 ${32 + fw + 3} 24 Q32 8 ${32 - fw - 3} 24Z" fill="${hair}"/>`;
     s += `<ellipse cx="32" cy="30" rx="${fw}" ry="${o.fat ? 14 : 13}" fill="${skin}"/>`;
     // 눈썹과 눈
     const by = 25, brow = o.brow === 'white' ? '#e9e4da' : hair, tilt = o.brow === 'fierce' || k === 'warrior' ? 3 : 1;
@@ -65,6 +69,7 @@
     s += o.patch ? `<path d="M22 22 L42 33" stroke="#1d1714" stroke-width="1.5"/><ellipse cx="26.5" cy="28.5" rx="3.6" ry="3" fill="#1d1714"/>`
                  : `<ellipse cx="27" cy="29" rx="1.7" ry="${k === 'strategist' ? 1 : 1.5}" fill="${ec}"/>`;
     s += `<ellipse cx="37" cy="29" rx="1.7" ry="${k === 'strategist' ? 1 : 1.5}" fill="${ec}"/>`;
+    if (o.female) s += `<path d="M30 36 Q32 38 34 36 Q32 37 30 36Z" fill="#b8322a" stroke="#b8322a" stroke-width="1.2"/>`; else
     s += `<path d="M30 36 Q32 37 34 36" stroke="${shade(skin, -0.4)}" stroke-width="1.3" fill="none"/>`;
     // 수염
     if (beard === 'long' || beard === 'white_long') s += `<path d="M24 34 Q32 40 40 34 Q40 50 32 60 Q24 50 24 34Z" fill="${bc}"/><path d="M27 33 Q32 31 37 33" stroke="${bc}" stroke-width="2" fill="none"/>`;
