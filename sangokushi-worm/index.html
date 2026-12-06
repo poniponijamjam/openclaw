@@ -85,7 +85,7 @@ header p{margin:0;font-size:14px;opacity:.75}
 <section class="band">
   <h3>규칙</h3>
   <div class="rules">
-    <p><b>스펙 = 능력치 평균.</b> 장수마다 통솔·무력·지력·정치·매력의 평균을 하나의 스펙으로 씁니다. 군주와 휘하 장수의 스펙을 모두 더하고 군량의 5분의 1을 더한 값(전력)이 군세의 길이가 됩니다.</p>
+    <p><b>스펙 = 가장 높은 능력치 두 개의 평균.</b> 군주와 휘하 장수의 스펙을 모두 더하고 군량의 5분의 1을 더한 값(전력)이 군세의 길이가 됩니다. 길이는 240마디에서 멈추지만, 전력은 계속 올라 충돌 승패에 쓰입니다.</p>
     <p><b>머리끼리 부딪히면</b> 전력이 1이라도 높은 쪽이 이깁니다. 같으면 서로 튕겨 나갑니다. <b>머리로 남의 몸통을 들이받으면</b> 들이받은 쪽이 무너집니다.</p>
     <p><b>쓰러진 군세</b>는 군량을 흩뿌리고, 휘하 장수들은 재야로 흩어집니다. 먼저 닿는 군주가 등용합니다. 매력이 높을수록 등용 범위가 넓습니다.</p>
     <p><b>지력</b>은 선회력, <b>정치</b>는 군량 자연 증가와 돌격 시 소모량에 영향을 줍니다. 해가 지나면 제갈량(207), 사마의, 강유 같은 인재가 재야에 나타납니다.</p>
@@ -115,7 +115,9 @@ let DATA=[], worms=[], foods=[], tokens=[], pending=[], player=null, running=fal
 let mouse={x:0,y:0,down:false}, keys={}, W=0,H=0,DPR=1, cam={x:0,y:0,z:1};
 const STATS=['leadership','war','intel','politics','charm'];
 const sum=g=>STATS.reduce((a,k)=>a+g[k],0);
-const spec=g=>Math.round(sum(g)/STATS.length); // 다섯 능력치의 평균 = 장수 하나의 스펙
+// 장수 스펙 = 다섯 능력치 중 가장 높은 두 개의 평균
+const spec=g=>{const v=STATS.map(k=>g[k]).sort((a,b)=>b-a);return Math.round((v[0]+v[1])/2)};
+const MAX_SEG=240; // 지렁이 길이 상한(마디 수). 전력은 계속 오르지만 길이는 여기서 멈춘다
 const rnd=(a,b)=>a+Math.random()*(b-a);
 
 function parseCSV(t){
@@ -125,7 +127,7 @@ function parseCSV(t){
 }
 function power(w){return w.lord?spec(w.lord)+w.officers.reduce((a,g)=>a+spec(g),0)+w.troops/5:0}
 function avg(w,k){const all=[w.lord,...w.officers];return all.reduce((a,g)=>a+g[k],0)/all.length}
-function segCount(w){return Math.floor(10+power(w)/6)}
+function segCount(w){return Math.min(MAX_SEG,Math.floor(10+power(w)/6))}
 function rad(w){return 7+Math.min(18,power(w)/240)}
 
 function randPos(m=200){const a=Math.random()*Math.PI*2,d=Math.sqrt(Math.random())*(R-m);return{x:Math.cos(a)*d,y:Math.sin(a)*d}}
