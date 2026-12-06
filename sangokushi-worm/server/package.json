@@ -1,0 +1,19 @@
+{
+  "name": "sangokushi-worm-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "삼국 지렁이 멀티플레이 서버 (Colyseus)",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@colyseus/sdk": "^0.18.10",
+    "colyseus": "^0.18.12",
+    "express": "^5.3.0"
+  }
+}

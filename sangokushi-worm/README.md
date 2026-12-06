@@ -12,9 +12,15 @@ python3 -m http.server 8000
 
 그다음 브라우저에서 `http://localhost:8000` 을 엽니다.
 
+## 멀티플레이
+
+`server/` 폴더에 Colyseus 기반 멀티플레이 서버(MVP)가 있습니다. 실행 방법과 규칙은 [server/README.md](server/README.md)를 보세요.
+
 ## 파일
 
 - `index.html`: 게임 전체(캔버스 렌더링, AI, 충돌 판정, HUD)
+- `multi.html`, `multi.js`: 멀티플레이 클라이언트 (서버가 제공)
+- `server/`: 멀티플레이 서버
 - `portraits.js`: 절차적 SVG 초상 아이콘 생성기(외부 이미지 없음)
 - `data/generals.csv`: 군주와 장수 68명의 데이터
 

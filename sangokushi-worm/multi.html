@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>삼국 지렁이 멀티</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;900&family=Noto+Sans+KR:wght@400;700&display=swap">
+<style>
+/* 싱글플레이(index.html)와 같은 옻칠 지도판 룩. 멀티 전용 HUD: 남은 시간, 지역 장악, 통일 진행도 */
+:root{color-scheme:light dark;--bg:light-dark(#efe6d6,#15110e);--ink:light-dark(#22180f,#efe4cf);--seal:#c8362b;--gold:#d8b05a;--lac:#15110e;--panel:rgba(21,17,14,.8)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+header{display:flex;align-items:center;gap:14px;padding:10px max(3vw,14px);flex-wrap:wrap}
+.seal{width:44px;height:44px;flex:none;border-radius:6px;background:var(--seal);color:#fff3dd;display:grid;place-items:center;font:900 26px/1 "Noto Serif KR",serif}
+h1{font:900 clamp(22px,3.2vw,34px)/1.05 "Noto Serif KR",serif;margin:0}
+header p{margin:0;font-size:14px;opacity:.75}
+.stage{position:relative;height:min(82vh,940px);min-height:480px;background:var(--lac);overflow:hidden;touch-action:none;user-select:none}
+.stage>#cv{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud{position:absolute;color:#efe4cf;font-size:13px;pointer-events:none}
+.box{background:var(--panel);padding:8px 12px;border-radius:8px;border:1px solid rgba(216,176,90,.35)}
+#top{left:12px;top:10px}#top b{font:900 20px/1.1 "Noto Serif KR",serif;color:var(--gold)}
+#unify{display:block;height:6px;background:#3a2d22;border-radius:3px;margin-top:6px;overflow:hidden}#unify i{display:block;height:100%;background:var(--seal)}
+#roster{left:12px;top:96px;display:flex;flex-wrap:wrap;gap:3px;max-width:min(300px,45%)}#roster span{width:28px;height:28px}#roster svg{width:100%;height:100%}
+#board{right:12px;top:10px;width:210px}#board ol{margin:4px 0 0;padding-left:22px}#board li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#board .me{color:var(--gold);font-weight:700}
+#log{left:12px;bottom:12px;max-width:min(380px,60%);display:flex;flex-direction:column;gap:3px}
+#log div{background:var(--panel);padding:3px 9px;border-radius:5px;animation:fade 7s forwards}
+@keyframes fade{0%,80%{opacity:1}100%{opacity:0}}
+#mini{right:12px;bottom:12px;width:150px;height:150px}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:14px;background:rgba(15,11,9,.88);color:#efe4cf;padding:28px 20px;text-align:center;overflow:auto}
+.overlay[hidden]{display:none}
+.overlay h2{font:900 clamp(26px,4.5vw,44px)/1.05 "Noto Serif KR",serif;margin:0;color:var(--gold)}
+.grp{margin:4px 0 -6px;font:900 18px/1.2 "Noto Serif KR",serif;color:var(--gold)}
+.lords{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:10px;width:min(980px,100%)}
+.lords button{all:unset;cursor:pointer;background:#231b15;border:1px solid #4a3a2a;border-radius:10px;padding:10px 12px;text-align:left;display:grid;grid-template-columns:48px 1fr;gap:4px 10px;align-items:center;min-height:44px}
+.lords button:hover,.lords button:focus-visible{border-color:var(--gold);outline:2px solid var(--gold);outline-offset:1px}
+.lords button[disabled]{opacity:.35;cursor:not-allowed;outline:none;border-color:#4a3a2a}
+.lords i{grid-row:span 2;width:48px;height:48px;display:block}.lords i svg{width:100%;height:100%;display:block}
+.lords small{opacity:.7;font-size:13px;line-height:1.35;word-break:keep-all}
+form.join{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+input{font:16px "Noto Sans KR",sans-serif;padding:11px 14px;border-radius:8px;border:1px solid #6b5640;background:#231b15;color:#efe4cf;min-height:44px;width:min(260px,70vw)}
+input:focus-visible{outline:2px solid var(--gold)}
+.btn{all:unset;cursor:pointer;background:var(--seal);color:#fff3dd;padding:12px 26px;border-radius:8px;font-weight:700}
+.btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.err{color:#ff9a8a;min-height:1.4em;margin:0}
+#boost{position:absolute;right:16px;bottom:180px;width:72px;height:72px;border-radius:50%;background:var(--seal);color:#fff3dd;font:900 18px "Noto Serif KR",serif;border:2px solid var(--gold);display:none}
+@media (pointer:coarse){#boost{display:block}}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px);max-width:1240px}
+.band h3{font:900 24px/1.2 "Noto Serif KR",serif;margin:0 0 10px}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:18px 32px}.rules p{margin:0}
+@media(max-width:600px){#board{width:150px;font-size:12px}#roster{display:none}#mini{width:100px;height:100px}}
+@media (prefers-reduced-motion:reduce){#log div{animation:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="seal">天</div>
+  <div><h1>삼국 지렁이 멀티</h1><p>한 판 12분. 9개 지역 중 5곳을 45초 동안 지키면 천하통일.</p></div>
+</header>
+
+<div class="stage" id="stage">
+  <canvas id="cv"></canvas>
+  <div class="hud box" id="top" hidden></div>
+  <div class="hud" id="roster"></div>
+  <div class="hud box" id="board" hidden></div>
+  <div class="hud" id="log"></div>
+  <canvas class="hud" id="mini" width="300" height="300"></canvas>
+  <button id="boost" aria-label="돌격">돌격</button>
+
+  <div class="overlay" id="join">
+    <h2>천하에 이름을 올려라</h2>
+    <form class="join" id="joinForm">
+      <input id="nick" maxlength="12" placeholder="닉네임 (12자 이내)" autocomplete="off" aria-label="닉네임">
+      <button class="btn" type="submit">입장</button>
+    </form>
+    <p class="err" id="joinErr"></p>
+  </div>
+
+  <div class="overlay" id="pick" hidden>
+    <h2 id="pickTitle">출진할 인물을 고르라</h2>
+    <p id="pickMsg">봇이 이끌고 있는 군주를 고르면 그 군세를 그대로 이어받습니다. 재야 장수를 고르면 거점에서 단신으로 독립합니다.</p>
+    <p class="err" id="pickErr"></p>
+    <h3 class="grp">군주</h3><div class="lords" id="lords"></div>
+    <h3 class="grp">재야 장수</h3><div class="lords" id="frees"></div>
+  </div>
+
+  <div class="overlay" id="end" hidden>
+    <h2 id="endTitle"></h2>
+    <p id="endMsg"></p>
+    <p id="endCount"></p>
+  </div>
+</div>
+
+<section class="band">
+  <h3>멀티 규칙</h3>
+  <div class="rules">
+    <p><b>한 판은 12분</b>이고 게임 속 시간은 184년부터 1년에 10초씩 흐릅니다. 사람이 부족하면 봇 군주와 황건 잔당이 자리를 채웁니다.</p>
+    <p><b>지역 장악:</b> 몸통이 걸친 지역마다 전력만큼 영향력이 쌓이고 서서히 줄어듭니다. 영향력이 가장 큰 군세가 그 지역의 주인이 되고, 장악한 칸 수만큼 군량이 늘며 그 칸에서는 등용 범위가 넓어집니다.</p>
+    <p><b>천하통일:</b> 9칸 중 5칸을 45초 동안 지키면 즉시 승리합니다. 시간이 다 되면 가장 많은 칸을 가진 군세, 같으면 전력이 높은 군세가 이깁니다.</p>
+    <p><b>장수 투항:</b> 적을 쓰러뜨리면 그 휘하 장수들이 이긴 군주의 매력에 비례한 확률(10~80%)로 그 자리에서 투항합니다. 투항하지 않은 장수는 재야로 흩어집니다.</p>
+    <p><b>재야 재출진:</b> 쓰러지면 남아 있는 재야 장수나 봇이 이끄는 군주를 골라 곧바로 다시 출진합니다. 출진 후 3초 동안은 부딪혀도 죽지 않습니다. 쓰러진 군주는 그 판에 다시 고를 수 없습니다.</p>
+    <p><b>충돌:</b> 머리끼리 부딪히면 전력이 높은 쪽이 이기고, 남의 몸통을 머리로 들이받으면 들이받은 쪽이 무너집니다. 마우스·터치로 방향, 클릭·스페이스·돌격 버튼으로 가속합니다.</p>
+  </div>
+</section>
+
+<script src="vendor/colyseus.js"></script>
+<script src="portraits.js"></script>
+<script src="multi.js"></script>
+</body>
+</html>
