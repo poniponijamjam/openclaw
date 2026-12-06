@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>삼국 지렁이 천하통일</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;900&family=Noto+Sans+KR:wght@400;700&display=swap">
+<style>
+/* VOICE: 전장 두루마리 — 비장하지만 장난스러운 아케이드
+   IDEA: 옻칠한 군사 지도판 위에서 깃발을 단 군세(지렁이)가 기어다닌다
+   PICTURE: 캔버스 전장이 화면 대부분. 머리에 성씨 한 글자(曹 劉 孫)
+   COLOUR: 먹색 옻칠 바탕 #15110e, 주홍 인장 #c8362b, 금박 #d8b05a, 세력별 깃발색
+   TYPE: Noto Serif KR 900 제목·인장 / Noto Sans KR 본문, LAYOUT: 얇은 상단 띠 + 전장 + 아래 규칙 */
+:root{color-scheme:light dark;--bg:light-dark(#efe6d6,#15110e);--ink:light-dark(#22180f,#efe4cf);--seal:#c8362b;--gold:#d8b05a;--lac:#15110e;--panel:rgba(21,17,14,.78)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+header{display:flex;align-items:center;gap:14px;padding:10px max(3vw,14px);flex-wrap:wrap}
+.seal{width:44px;height:44px;flex:none;border-radius:6px;background:var(--seal);color:#fff3dd;display:grid;place-items:center;font:900 26px/1 "Noto Serif KR",serif;box-shadow:inset 0 0 0 2px rgba(255,240,210,.35)}
+h1{font:900 clamp(22px,3.2vw,34px)/1.05 "Noto Serif KR",serif;margin:0;text-wrap:balance}
+header p{margin:0;font-size:14px;opacity:.75}
+.stage{position:relative;height:min(80vh,920px);min-height:460px;background:var(--lac);overflow:hidden;touch-action:none;user-select:none}
+.stage>#cv{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud{position:absolute;color:#efe4cf;font-size:13px;pointer-events:none}
+#top{left:12px;top:10px;background:var(--panel);padding:8px 12px;border-radius:8px;border:1px solid rgba(216,176,90,.35)}
+#top b{font:900 20px/1.1 "Noto Serif KR",serif;color:var(--gold)}
+#board{right:12px;top:10px;background:var(--panel);padding:8px 12px;border-radius:8px;width:190px;border:1px solid rgba(216,176,90,.35)}
+#board ol{margin:4px 0 0;padding-left:20px}#board li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#board .me{color:var(--gold);font-weight:700}
+#log{left:12px;bottom:12px;max-width:min(360px,60%);display:flex;flex-direction:column;gap:3px}
+#log div{background:var(--panel);padding:3px 9px;border-radius:5px;animation:fade 6s forwards}
+@keyframes fade{0%,80%{opacity:1}100%{opacity:0}}
+#top:empty,#board:empty{display:none}
+#mini{position:absolute;right:12px;bottom:12px;width:120px;height:120px}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(15,11,9,.86);color:#efe4cf;padding:20px;text-align:center;overflow:auto}
+.overlay h2{font:900 clamp(28px,5vw,48px)/1.05 "Noto Serif KR",serif;margin:0;color:var(--gold)}
+.overlay[hidden]{display:none}
+.lords{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:10px;width:min(980px,100%)}
+.lords button{all:unset;cursor:pointer;background:#231b15;border:1px solid #4a3a2a;border-radius:10px;padding:10px 12px;text-align:left;display:grid;grid-template-columns:40px 1fr;gap:4px 10px;align-items:center;min-height:44px}
+.lords button:hover,.lords button:focus-visible{border-color:var(--gold);outline:2px solid var(--gold);outline-offset:1px}
+.lords i{grid-row:span 2;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:900 20px/1 "Noto Serif KR",serif;font-style:normal;color:#15110e}
+.lords small{opacity:.7;font-size:13px;white-space:nowrap}
+.btn{all:unset;cursor:pointer;background:var(--seal);color:#fff3dd;padding:12px 26px;border-radius:8px;font-weight:700;min-height:20px}
+.btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#boost{position:absolute;right:16px;bottom:150px;width:72px;height:72px;border-radius:50%;background:var(--seal);color:#fff3dd;font:900 18px "Noto Serif KR",serif;border:2px solid var(--gold);display:none}
+@media (pointer:coarse){#boost{display:block}}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px);max-width:1240px}
+.band h3{font:900 24px/1.2 "Noto Serif KR",serif;margin:0 0 10px}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:18px 32px}
+.rules p{margin:0}
+.note{font-size:13px;opacity:.7;margin-top:18px}
+@media(max-width:600px){#board{width:140px;font-size:12px}#mini{width:90px;height:90px}#top{font-size:12px}}
+@media (prefers-reduced-motion:reduce){#log div{animation:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="seal">天</div>
+  <div><h1>삼국 지렁이 천하통일</h1><p>184년 황건적의 난. 군주와 장수의 능력치 합이 곧 군세의 길이다.</p></div>
+</header>
+
+<div class="stage" id="stage">
+  <canvas id="cv"></canvas>
+  <div class="hud" id="top"></div>
+  <div class="hud" id="board"></div>
+  <div class="hud" id="log"></div>
+  <canvas class="hud" id="mini" width="240" height="240"></canvas>
+  <button id="boost" aria-label="돌격">돌격</button>
+  <div class="overlay" id="pick">
+    <h2>군주를 선택하라</h2>
+    <p id="pickMsg">장수 명부를 불러오는 중…</p>
+    <div class="lords" id="lords"></div>
+  </div>
+  <div class="overlay" id="end" hidden>
+    <h2 id="endTitle"></h2>
+    <p id="endMsg"></p>
+    <button class="btn" id="again">다시 출진</button>
+  </div>
+</div>
+
+<section class="band">
+  <h3>규칙</h3>
+  <div class="rules">
+    <p><b>길이 = 능력치 합.</b> 군주와 휘하 장수의 통솔·무력·지력·정치·매력을 모두 더한 값(전력)에 군량을 더해 군세의 길이가 정해집니다.</p>
+    <p><b>머리끼리 부딪히면</b> 전력이 1이라도 높은 쪽이 이깁니다. 같으면 서로 튕겨 나갑니다. <b>머리로 남의 몸통을 들이받으면</b> 들이받은 쪽이 무너집니다.</p>
+    <p><b>쓰러진 군세</b>는 군량을 흩뿌리고, 휘하 장수들은 재야로 흩어집니다. 먼저 닿는 군주가 등용합니다. 매력이 높을수록 등용 범위가 넓습니다.</p>
+    <p><b>지력</b>은 선회력, <b>정치</b>는 군량 자연 증가와 돌격 시 소모량에 영향을 줍니다. 해가 지나면 제갈량(207), 사마의, 강유 같은 인재가 재야에 나타납니다.</p>
+    <p><b>조작:</b> 마우스나 터치로 방향을 정하고, 클릭·스페이스·돌격 버튼으로 가속합니다. 가속하면 군량이 줄어듭니다. 키보드는 ←/→로 선회합니다.</p>
+    <p><b>승리:</b> 다른 군주를 모두 쓰러뜨리면 천하통일입니다. 전장 바깥 경계(만리장성 고리)에 닿으면 무너집니다.</p>
+  </div>
+  <p class="note">능력치는 임시 밸런스값입니다. 삼국지 14 공식 수치를 검증하지 못했으므로 data/generals.csv에서 직접 교체해서 쓰세요. 184년 세력 구도도 게임용으로 각색한 것입니다.</p>
+</section>
+
+<script>
+{
+const FAC={
+  han:{n:'한 조정',c:'#9b6fd0'},yellow:{n:'황건적',c:'#f0cc2e'},dong:{n:'동탁군',c:'#c0703e'},
+  cao:{n:'조조군',c:'#3f78d8'},liu:{n:'유비군',c:'#3caf63'},sun:{n:'손견군',c:'#e2533a'},
+  yuan:{n:'원소군',c:'#e0b15a'},yuanshu:{n:'원술군',c:'#b49a3d'},gongsun:{n:'공손찬군',c:'#e9e6dc'},
+  liubiao:{n:'유표군',c:'#2fb3a6'},liuyan:{n:'유언군',c:'#8c9ee0'},ma:{n:'마등군',c:'#d98a45'},tao:{n:'도겸군',c:'#a9bd55'}
+};
+const R=3400, SP=6, cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+const mini=document.getElementById('mini'), mctx=mini.getContext('2d');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let DATA=[], worms=[], foods=[], tokens=[], pending=[], player=null, running=false, year=184, clock=0;
+let mouse={x:0,y:0,down:false}, keys={}, W=0,H=0,DPR=1, cam={x:0,y:0,z:1};
+const STATS=['leadership','war','intel','politics','charm'];
+const sum=g=>STATS.reduce((a,k)=>a+g[k],0);
+const rnd=(a,b)=>a+Math.random()*(b-a);
+
+function parseCSV(t){
+  const L=t.trim().split(/\r?\n/), h=L[0].split(',');
+  return L.slice(1).map(l=>{const v=l.split(','),o={};h.forEach((k,i)=>o[k]=v[i]);
+    STATS.concat('debut_year').forEach(k=>o[k]=+o[k]);return o});
+}
+function power(w){return w.lord?sum(w.lord)+w.officers.reduce((a,g)=>a+sum(g),0)+w.troops:0}
+function avg(w,k){const all=[w.lord,...w.officers];return all.reduce((a,g)=>a+g[k],0)/all.length}
+function segCount(w){return Math.floor(10+power(w)/30)}
+function rad(w){return 7+Math.min(18,power(w)/1200)}
+
+function randPos(m=200){const a=Math.random()*Math.PI*2,d=Math.sqrt(Math.random())*(R-m);return{x:Math.cos(a)*d,y:Math.sin(a)*d}}
+function addFood(x,y,v){foods.push({x,y,v,h:Math.random()*360})}
+function addToken(g,x,y){const p=x==null?randPos(300):{x,y};tokens.push({g,x:p.x,y:p.y,t:Math.random()*6})}
+
+function makeWorm(lord,isPlayer){
+  const p=randPos(700), a=Math.random()*Math.PI*2;
+  const w={lord,fac:lord.faction,officers:DATA.filter(g=>g.faction===lord.faction&&g.role==='officer'&&g.debut_year<=184),
+    troops:40,ang:a,tgt:a,boost:false,alive:true,isPlayer,segs:[],ai:{t:0,goal:null}};
+  for(let i=0;i<segCount(w);i++)w.segs.push({x:p.x-Math.cos(a)*i*SP,y:p.y-Math.sin(a)*i*SP});
+  return w;
+}
+
+function start(lordId){
+  worms=[];foods=[];tokens=[];year=184;clock=0;$('log').innerHTML='';
+  const lords=DATA.filter(g=>g.role==='lord');
+  for(const l of lords){const w=makeWorm(l,l.id===lordId);worms.push(w);if(w.isPlayer)player=w}
+  DATA.filter(g=>g.faction==='free'&&g.debut_year<=184).forEach(g=>addToken(g));
+  pending=DATA.filter(g=>g.debut_year>184);
+  for(let i=0;i<900;i++){const p=randPos(40);addFood(p.x,p.y,rnd(1,3))}
+  $('pick').hidden=true;$('end').hidden=true;running=true;
+  log(`${year}년, ${player.lord.name_ko}이(가) 거병하다.`);
+}
+
+function log(t){const d=document.createElement('div');d.textContent=t;const L=$('log');L.appendChild(d);while(L.children.length>5)L.firstChild.remove()}
+
+function kill(w,by){
+  if(!w.alive)return;w.alive=false;
+  w.segs.forEach((s,i)=>{if(i%2===0)addFood(s.x+rnd(-6,6),s.y+rnd(-6,6),2+w.troops/w.segs.length*2)});
+  w.officers.forEach(g=>{const s=w.segs[Math.floor(Math.random()*w.segs.length)];addToken(g,s.x,s.y)});
+  w.officers=[];
+  log(by?`${by.lord.name_ko}이(가) ${w.lord.name_ko}을(를) 격파!`:`${w.lord.name_ko}의 군세가 무너졌다.`);
+  if(w===player)return finish(false);
+  if(player.alive&&worms.every(o=>o===player||!o.alive))finish(true);
+}
+function finish(win){
+  running=false;$('end').hidden=false;
+  $('endTitle').textContent=win?'천하통일':'패퇴';
+  $('endMsg').textContent=win?`${year}년, ${player.lord.name_ko}이(가) 천하를 통일했다. 최종 전력 ${Math.round(power(player))}, 장수 ${player.officers.length}명.`
+    :`${year}년, ${player.lord.name_ko}의 대업은 여기서 끝났다. 최종 전력 ${Math.round(power(player))}.`;
+}
+
+function steerAI(w){
+  const h=w.segs[0], r=rad(w), P=power(w);
+  if(--w.ai.t<=0){
+    w.ai.t=12;let best=null,bd=1e9;
+    for(const t of tokens){const d=Math.hypot(t.x-h.x,t.y-h.y);if(d<900&&d<bd){bd=d;best=t}}
+    if(!best)for(const o of worms){if(!o.alive||o===w)continue;const oh=o.segs[0],d=Math.hypot(oh.x-h.x,oh.y-h.y);
+      if(d<500&&P>power(o)&&d<bd){bd=d;best={x:oh.x+Math.cos(o.ang)*60,y:oh.y+Math.sin(o.ang)*60,hunt:true}}}
+    if(!best){let n=0;for(const f of foods){if(++n>400)break;const d=Math.hypot(f.x-h.x,f.y-h.y)-f.v*20;if(d<bd){bd=d;best=f}}}
+    w.ai.goal=best;w.boost=!!(best&&best.hunt&&w.troops>30);
+  }
+  if(w.ai.goal)w.tgt=Math.atan2(w.ai.goal.y-h.y,w.ai.goal.x-h.x);
+  // 위험 회피: 앞쪽 세 방향 탐지
+  for(const da of[0,-.5,.5])for(const dist of[40,90,150]){
+    const a=w.ang+da,x=h.x+Math.cos(a)*dist,y=h.y+Math.sin(a)*dist;
+    if(Math.hypot(x,y)>R-30||hitBody(x,y,r,w)){w.tgt=w.ang+(da>=0?-1.4:1.4);w.boost=false;return}
+  }
+}
+
+let grid=new Map();const G=64;
+function gk(x,y){return((x/G|0)+1000)*4000+((y/G|0)+1000)}
+function buildGrid(){grid=new Map();for(const w of worms){if(!w.alive)continue;const r=rad(w);
+  w.segs.forEach((s,i)=>{const k=gk(s.x,s.y);let c=grid.get(k);if(!c)grid.set(k,c=[]);c.push({s,i,w,r})})}}
+function hitBody(x,y,r,me){
+  const cx=x/G|0,cy=y/G|0;
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const c=grid.get((cx+i+1000)*4000+(cy+j+1000));if(!c)continue;
+    for(const e of c)if(e.w!==me&&Math.hypot(e.s.x-x,e.s.y-y)<r+e.r*.85)return e}
+  return null;
+}
+
+function update(dt){
+  frame++;clock+=dt/60;const ny=184+Math.floor(clock/10);
+  if(ny!==year){year=ny;
+    for(const g of pending.filter(g=>g.debut_year<=year)){
+      const host=worms.find(w=>w.alive&&w.fac===g.faction);
+      if(host){host.officers.push(g);log(`${g.name_ko}이(가) ${FAC[g.faction].n}에 합류.`)}
+      else{addToken(g);log(`${year}년, 재야에 ${g.name_ko}(${g.name_zh})이(가) 나타났다.`)}
+    }
+    pending=pending.filter(g=>g.debut_year>year);
+  }
+  while(foods.length<900){const p=randPos(40);addFood(p.x,p.y,rnd(1,3))}
+  buildGrid();
+  for(const w of worms){
+    if(!w.alive)continue;
+    if(w.isPlayer){
+      if(keys.ArrowLeft)w.tgt=w.ang-.5;else if(keys.ArrowRight)w.tgt=w.ang+.5;
+      else w.tgt=Math.atan2(mouse.y-H/2,mouse.x-W/2);
+      w.boost=mouse.down||keys[' '];
+    }else steerAI(w);
+    const turn=(.05+avg(w,'intel')/2500)*dt;
+    let d=w.tgt-w.ang;d=Math.atan2(Math.sin(d),Math.cos(d));w.ang+=Math.max(-turn,Math.min(turn,d));
+    const can=w.boost&&w.troops>5, sp=(can?5.4:2.7)*dt;
+    if(can)w.troops-=(.35-avg(w,'politics')/600)*dt;
+    w.troops+=avg(w,'politics')/9000*dt;
+    const h=w.segs[0];h.x+=Math.cos(w.ang)*sp;h.y+=Math.sin(w.ang)*sp;
+    for(let i=1;i<w.segs.length;i++){const a=w.segs[i-1],b=w.segs[i],dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1;
+      if(l>SP){b.x=a.x+dx/l*SP;b.y=a.y+dy/l*SP}}
+    const n=segCount(w);while(w.segs.length<n){const t=w.segs[w.segs.length-1];w.segs.push({x:t.x,y:t.y})}
+    if(w.segs.length>n)w.segs.length=Math.max(n,10);
+    const r=rad(w);
+    for(let i=foods.length-1;i>=0;i--){const f=foods[i];if(Math.abs(f.x-h.x)<r+30&&Math.abs(f.y-h.y)<r+30&&Math.hypot(f.x-h.x,f.y-h.y)<r+8){w.troops+=f.v;foods.splice(i,1)}}
+    const reach=r+18+avg(w,'charm')*.5;
+    for(let i=tokens.length-1;i>=0;i--){const t=tokens[i];if(Math.hypot(t.x-h.x,t.y-h.y)<reach){
+      w.officers.push(t.g);tokens.splice(i,1);
+      if(w.isPlayer||Math.hypot(h.x-player.segs[0].x,h.y-player.segs[0].y)<1200)log(`${w.lord.name_ko}, ${t.g.name_ko}을(를) 등용!`)}}
+  }
+  const dead=[];
+  for(const w of worms){
+    if(!w.alive)continue;const h=w.segs[0],r=rad(w);
+    if(Math.hypot(h.x,h.y)>R){dead.push([w,null]);continue}
+    const e=hitBody(h.x,h.y,r,w);if(!e)continue;
+    if(e.i<=1){const a=power(w),b=power(e.w);
+      if(a>b)dead.push([e.w,w]);else if(b>a)dead.push([w,e.w]);else if(w.bf!==frame&&e.w.bf!==frame){w.bf=e.w.bf=frame;w.ang+=Math.PI;e.w.ang+=Math.PI}}
+    else dead.push([w,e.w]);
+  }
+  for(const[w,by]of dead)kill(w,by);
+}
+
+function draw(){
+  const P=player.segs[0];cam.z+=((Math.max(.5,1.05-power(player)/30000)*Math.min(1,W/900+.25))-cam.z)*.05;
+  cam.x=P.x;cam.y=P.y;
+  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.fillStyle='#15110e';ctx.fillRect(0,0,W,H);
+  ctx.save();ctx.translate(W/2,H/2);ctx.scale(cam.z,cam.z);ctx.translate(-cam.x,-cam.y);
+  // 지도판
+  ctx.fillStyle='#1f1813';ctx.beginPath();ctx.arc(0,0,R,0,7);ctx.fill();
+  ctx.strokeStyle='rgba(216,176,90,.06)';ctx.lineWidth=1;
+  const vx=cam.x-W/2/cam.z, vy=cam.y-H/2/cam.z, vw=W/cam.z, vh=H/cam.z;
+  for(let x=Math.floor(vx/120)*120;x<vx+vw;x+=120){ctx.beginPath();ctx.moveTo(x,vy);ctx.lineTo(x,vy+vh);ctx.stroke()}
+  for(let y=Math.floor(vy/120)*120;y<vy+vh;y+=120){ctx.beginPath();ctx.moveTo(vx,y);ctx.lineTo(vx+vw,y);ctx.stroke()}
+  ctx.strokeStyle='rgba(90,140,170,.28)';ctx.lineWidth=40;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(-3000,-1500);ctx.bezierCurveTo(-1500,-2600,-300,-300,900,-1300);ctx.bezierCurveTo(1800,-2000,2400,-900,3100,-1200);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(-3100,900);ctx.bezierCurveTo(-1800,300,-600,1800,600,900);ctx.bezierCurveTo(1500,300,2300,1500,3200,800);ctx.stroke();
+  ctx.font='900 160px "Noto Serif KR",serif';ctx.textAlign='center';ctx.fillStyle='rgba(216,176,90,.07)';
+  [['幽州',1500,-2300],['冀州',300,-1900],['并州',-900,-2100],['涼州',-2400,-600],['司隸',-800,-900],['兗州',800,-600],['青州',2300,-500],['徐州',2100,300],['豫州',600,200],['荊州',-200,1500],['揚州',1500,1400],['益州',-2100,1300],['交州',400,2700]].forEach(([t,x,y])=>ctx.fillText(t,x,y));
+  ctx.strokeStyle='#8a5a2b';ctx.lineWidth=26;ctx.setLineDash([30,12]);ctx.beginPath();ctx.arc(0,0,R+13,0,7);ctx.stroke();ctx.setLineDash([]);
+  for(const f of foods){if(f.x<vx-20||f.x>vx+vw+20||f.y<vy-20||f.y>vy+vh+20)continue;
+    ctx.fillStyle=`hsl(${40+f.h%20},70%,${55+f.v*3}%)`;ctx.beginPath();ctx.arc(f.x,f.y,2.5+f.v*1.2,0,7);ctx.fill()}
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  for(const t of tokens){t.t+=.05;const y=t.y+Math.sin(t.t)*3;
+    ctx.fillStyle='#2a1d12';ctx.strokeStyle='#d8b05a';ctx.lineWidth=2;ctx.beginPath();ctx.arc(t.x,y,16,0,7);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#f3dca0';ctx.font='900 14px "Noto Serif KR",serif';ctx.fillText(t.g.name_zh[0],t.x,y+1);
+    ctx.font='700 12px "Noto Sans KR",sans-serif';ctx.fillText(t.g.name_ko,t.x,y+28)}
+  for(const w of worms){if(!w.alive)continue;const r=rad(w),c=FAC[w.fac].c;
+    for(let i=w.segs.length-1;i>=0;i--){const s=w.segs[i];
+      ctx.fillStyle=i%5===0?'rgba(0,0,0,.35)':c;ctx.beginPath();ctx.arc(s.x,s.y,r,0,7);ctx.fill();
+      if(i%5===0){ctx.fillStyle=c;ctx.globalAlpha=.75;ctx.beginPath();ctx.arc(s.x,s.y,r*.82,0,7);ctx.fill();ctx.globalAlpha=1}}
+    const h=w.segs[0];
+    ctx.fillStyle=c;ctx.beginPath();ctx.arc(h.x,h.y,r*1.35,0,7);ctx.fill();
+    ctx.strokeStyle='rgba(255,245,220,.8)';ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle='#15110e';ctx.font=`900 ${Math.round(r*1.5)}px "Noto Serif KR",serif`;ctx.fillText(w.lord.name_zh[0],h.x,h.y+1);
+    ctx.fillStyle=w.isPlayer?'#ffe7a8':'#efe4cf';ctx.font='700 13px "Noto Sans KR",sans-serif';
+    ctx.fillText(`${w.lord.name_ko} ${Math.round(power(w))}`,h.x,h.y-r*1.35-12)}
+  ctx.restore();
+  // 미니맵
+  mctx.clearRect(0,0,240,240);mctx.fillStyle='rgba(21,17,14,.8)';mctx.beginPath();mctx.arc(120,120,118,0,7);mctx.fill();
+  mctx.strokeStyle='#8a5a2b';mctx.lineWidth=3;mctx.stroke();
+  for(const w of worms){if(!w.alive)continue;const h=w.segs[0];mctx.fillStyle=FAC[w.fac].c;mctx.beginPath();
+    mctx.arc(120+h.x/R*112,120+h.y/R*112,w.isPlayer?7:4.5,0,7);mctx.fill()}
+}
+
+let hudT=0,frame=0;
+function hud(){
+  if(++hudT%10)return;
+  const P=Math.round(power(player));
+  $('top').innerHTML=`<b>${year}年</b> · ${esc(FAC[player.fac].n)}<br>전력 ${P} · 장수 ${player.officers.length}명 · 군량 ${Math.round(player.troops)}`;
+  const rank=worms.filter(w=>w.alive).sort((a,b)=>power(b)-power(a));
+  $('board').innerHTML='<b>군웅 순위</b><ol>'+rank.slice(0,8).map(w=>`<li class="${w.isPlayer?'me':''}">${esc(w.lord.name_ko)} ${Math.round(power(w))}</li>`).join('')+'</ol>'+
+    `<small>남은 군주 ${rank.length}명 · 재야 ${tokens.length}명</small>`;
+}
+
+let last=performance.now();
+function loop(now){
+  const dt=Math.min(3,(now-last)/16.667);last=now;
+  if(running){update(dt);if(player.alive)hud()}
+  if(player)draw();
+  requestAnimationFrame(loop);
+}
+
+function resize(){const r=$('stage').getBoundingClientRect();DPR=Math.min(2,devicePixelRatio||1);W=r.width;H=r.height;cv.width=W*DPR;cv.height=H*DPR}
+addEventListener('resize',resize);
+const st=$('stage');
+st.addEventListener('pointermove',e=>{const r=st.getBoundingClientRect();mouse.x=e.clientX-r.left;mouse.y=e.clientY-r.top});
+st.addEventListener('pointerdown',e=>{if(e.target===cv){const r=st.getBoundingClientRect();mouse.x=e.clientX-r.left;mouse.y=e.clientY-r.top;if(e.pointerType==='mouse')mouse.down=true}});
+addEventListener('pointerup',()=>mouse.down=false);
+$('boost').addEventListener('pointerdown',e=>{e.stopPropagation();mouse.down=true});
+addEventListener('keydown',e=>{keys[e.key]=true;if(e.key===' '&&running)e.preventDefault()});
+addEventListener('keyup',e=>keys[e.key]=false);
+$('again').addEventListener('click',()=>{$('end').hidden=true;$('pick').hidden=false});
+
+function showLords(){
+  const lords=DATA.filter(g=>g.role==='lord');
+  $('pickMsg').textContent='184년, 황건적이 봉기했다. 누구의 깃발 아래 천하를 다툴 것인가.';
+  $('lords').innerHTML=lords.map(l=>{const offs=DATA.filter(g=>g.faction===l.faction&&g.role==='officer'&&g.debut_year<=184);
+    const p=sum(l)+offs.reduce((a,g)=>a+sum(g),0);
+    return `<button data-id="${esc(l.id)}"><i style="background:${FAC[l.faction].c}">${esc(l.name_zh[0])}</i><span><b>${esc(l.name_ko)}</b> ${esc(l.name_zh)}</span><small>전력 ${p} · 장수 ${offs.length}명</small></button>`}).join('');
+  $('lords').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>start(b.dataset.id)));
+}
+
+resize();requestAnimationFrame(loop);
+fetch('data/generals.csv').then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{DATA=parseCSV(t);showLords()})
+  .catch(()=>{$('pickMsg').textContent='data/generals.csv를 불러오지 못했습니다. 폴더에서 python3 -m http.server 로 실행한 뒤 열어 주세요.'});
+}
+</script>
+</body>
+</html>
