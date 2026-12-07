@@ -12,6 +12,12 @@ npm start
 
 Node.js 22 이상이 필요합니다(Colyseus 0.18 요구 사항). 브라우저에서 `http://localhost:2567/multi.html` 을 엽니다. 포트는 `PORT` 환경변수로 바꿀 수 있습니다. 같은 서버가 싱글플레이(`/index.html`)도 함께 제공합니다.
 
+가장 간단한 방법: 저장소 폴더 `sangokushi-worm`에서 `./play.sh` 한 줄. Node 버전 확인, 처음 한 번 패키지 설치, 서버 시작, 브라우저 열기까지 한 번에 합니다.
+
+### 인터넷 공개 주소로 올리기 (Render)
+
+저장소 루트의 `render.yaml`(Render 블루프린트)로 올릴 수 있습니다. Render 대시보드에서 New > Blueprint를 누르고 이 저장소와 브랜치를 고르면 `https://sangokushi-worm-xxxx.onrender.com` 같은 주소가 생깁니다. 서버는 게임에 필요한 파일(`multi.html`, `index.html`, 스크립트, `data/generals.csv`, `/vendor/colyseus.js`)과 `/healthz`만 내보내고 서버 코드·`node_modules`는 404입니다. 무료 플랜은 한동안 접속이 없으면 잠들었다가 첫 접속 때 다시 깨어나므로 첫 접속이 느릴 수 있고, 그때 진행 중이던 판은 사라집니다. 이 설정으로 실제 배포는 해 보지 않았습니다.
+
 ### 같은 네트워크에서 같이 하기
 
 서버는 기본으로 모든 네트워크 카드(`0.0.0.0`)에서 접속을 받고, 시작할 때 같은 네트워크용 주소를 출력합니다.

@@ -1,0 +1,14 @@
+# Render 블루프린트: 삼국 지렁이 멀티 서버를 인터넷 공개 주소로 올린다.
+# Render 대시보드 > New > Blueprint 에서 이 저장소를 고르면 아래 설정으로 만들어진다.
+services:
+  - type: web
+    name: sangokushi-worm
+    runtime: node
+    plan: free
+    rootDir: sangokushi-worm
+    buildCommand: cd server && npm ci --no-audit --no-fund
+    startCommand: cd server && npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"

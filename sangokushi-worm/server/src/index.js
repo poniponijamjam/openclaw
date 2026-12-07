@@ -8,6 +8,7 @@ const { Server, WebSocketTransport } = require('colyseus');
 const { WorldRoom } = require('./WorldRoom');
 
 const ROOT = path.join(__dirname, '..', '..');            // sangokushi-worm/
+const PUBLIC = ['multi.html', 'multi.js', 'index.html', 'portraits.js', 'netcodec.js', 'motion.js', 'data/generals.csv'];
 const SDK = path.join(__dirname, '..', 'node_modules', '@colyseus', 'sdk', 'dist');
 
 function createServer() {
@@ -15,8 +16,11 @@ function createServer() {
     transport: new WebSocketTransport(),
     greet: false,
     express: app => {
+      // 공개 배포를 해도 서버 코드·node_modules가 노출되지 않게, 게임에 필요한 파일만 내보낸다
       app.use('/vendor', express.static(SDK));
-      app.use(express.static(ROOT, { index: 'multi.html' }));
+      app.get('/', (req, res) => res.sendFile(path.join(ROOT, 'multi.html')));
+      for (const f of PUBLIC) app.get('/' + f, (req, res) => res.sendFile(path.join(ROOT, f)));
+      app.get('/healthz', (req, res) => res.send('ok'));
     },
   });
   server.define('world', WorldRoom);
