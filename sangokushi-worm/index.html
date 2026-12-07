@@ -358,9 +358,17 @@ function showLords(){
 resize();requestAnimationFrame(loop);
 // 싱글플레이는 기본 명단(68명)에 추가 명단(136명)을 더해 장수 204명(3배)으로 한다. 추가 명단이 없으면 기본만 쓴다.
 // 점검용: 콘솔·자동 테스트에서 현재 상태를 읽고 연도를 건너뛸 수 있다
-window.__single={state:()=>({n:DATA.length,year,tokens:tokens.length,pending:pending.length,worms:worms.length,officers:worms.reduce((a,w)=>a+w.officers.length,0)}),skipTo:y=>{clock=(y-184)*10}};
+window.__single={state:()=>({n:DATA.length,start:DATA.filter(g=>g.role==='officer'&&g.debut_year<=184).length,year,tokens:tokens.length,pending:pending.length,worms:worms.length,officers:worms.reduce((a,w)=>a+w.officers.length,0)}),skipTo:y=>{clock=(y-184)*10}};
 const getCSV=u=>fetch(u).then(r=>{if(!r.ok)throw 0;return r.text()});
-Promise.all([getCSV('data/generals.csv'),getCSV('data/generals_extra.csv').catch(()=>'')]).then(([a,b])=>{DATA=parseCSV(a).concat(b?parseCSV(b):[]);showLords()})
+// 시작(184년)에 나오는 장수를 기본 명단의 3배로 맞춘다: 추가 명단에서 등장 연도가 이른 순으로 모자란 만큼 184년으로 앞당긴다.
+const START_MULT=3;
+function mergeRoster(base,extra){
+  const startN=base.filter(g=>g.role==='officer'&&g.debut_year<=184).length;
+  let need=startN*(START_MULT-1)-extra.filter(g=>g.debut_year<=184).length;
+  [...extra].filter(g=>g.debut_year>184).sort((x,y)=>x.debut_year-y.debut_year).forEach(g=>{if(need>0){g.debut_year=184;need--}});
+  return base.concat(extra);
+}
+Promise.all([getCSV('data/generals.csv'),getCSV('data/generals_extra.csv').catch(()=>'')]).then(([a,b])=>{DATA=b?mergeRoster(parseCSV(a),parseCSV(b)):parseCSV(a);showLords()})
   .catch(()=>{$('pickMsg').textContent='data/generals.csv를 불러오지 못했습니다. 폴더에서 python3 -m http.server 로 실행한 뒤 열어 주세요.'});
 }
 </script>
