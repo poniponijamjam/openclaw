@@ -356,7 +356,11 @@ function showLords(){
 }
 
 resize();requestAnimationFrame(loop);
-fetch('data/generals.csv').then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{DATA=parseCSV(t);showLords()})
+// 싱글플레이는 기본 명단(68명)에 추가 명단(136명)을 더해 장수 204명(3배)으로 한다. 추가 명단이 없으면 기본만 쓴다.
+// 점검용: 콘솔·자동 테스트에서 현재 상태를 읽고 연도를 건너뛸 수 있다
+window.__single={state:()=>({n:DATA.length,year,tokens:tokens.length,pending:pending.length,worms:worms.length,officers:worms.reduce((a,w)=>a+w.officers.length,0)}),skipTo:y=>{clock=(y-184)*10}};
+const getCSV=u=>fetch(u).then(r=>{if(!r.ok)throw 0;return r.text()});
+Promise.all([getCSV('data/generals.csv'),getCSV('data/generals_extra.csv').catch(()=>'')]).then(([a,b])=>{DATA=parseCSV(a).concat(b?parseCSV(b):[]);showLords()})
   .catch(()=>{$('pickMsg').textContent='data/generals.csv를 불러오지 못했습니다. 폴더에서 python3 -m http.server 로 실행한 뒤 열어 주세요.'});
 }
 </script>

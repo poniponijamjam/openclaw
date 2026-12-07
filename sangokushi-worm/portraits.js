@@ -20,7 +20,11 @@
     menghuo: { head: 'nanman', skin: '#b98a5e', beard: 'full', brow: 'fierce' },  // 남만왕
     zhurong: { head: 'nanman', skin: '#c4936a', beard: 'none', female: true },    // 축융부인
     mengyou: { head: 'nanman', skin: '#b98a5e', beard: 'short' },
-    wutugu:  { head: 'nanman', skin: '#8c6446', beard: 'bristle', brow: 'fierce', fat: true }  // 오과국왕
+    wutugu:  { head: 'nanman', skin: '#8c6446', beard: 'bristle', brow: 'fierce', fat: true },  // 오과국왕
+    // 싱글플레이 추가 명단의 여성 인물
+    sunshangxiang: { beard: 'none', female: true }, daqiao: { beard: 'none', female: true },
+    xiaoqiao: { beard: 'none', female: true }, huangyueying: { beard: 'none', female: true },
+    zhoucang: { skin: '#8a6a4f', beard: 'full' }, pangde: { beard: 'full', brow: 'fierce' }
   };
   const SKIN = ['#e8c39e', '#deb48c', '#d3a47c', '#e2bb93'];
   const hash = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };

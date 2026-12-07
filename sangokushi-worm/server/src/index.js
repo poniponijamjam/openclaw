@@ -8,7 +8,7 @@ const { Server, WebSocketTransport } = require('colyseus');
 const { WorldRoom } = require('./WorldRoom');
 
 const ROOT = path.join(__dirname, '..', '..');            // sangokushi-worm/
-const PUBLIC = ['multi.html', 'multi.js', 'index.html', 'portraits.js', 'netcodec.js', 'motion.js', 'data/generals.csv'];
+const PUBLIC = ['multi.html', 'multi.js', 'index.html', 'portraits.js', 'netcodec.js', 'motion.js', 'data/generals.csv', 'data/generals_extra.csv'];
 const SDK = path.join(__dirname, '..', 'node_modules', '@colyseus', 'sdk', 'dist');
 
 function createServer() {
