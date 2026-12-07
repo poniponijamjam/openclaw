@@ -1,5 +1,6 @@
 'use strict';
 const Motion = require('../../motion');
+const { remnantLord } = require('../../netcodec');
 // 서버 권위형 월드 시뮬레이션. 네트워크와 무관한 순수 로직이라 테스트에서 그대로 돌릴 수 있다.
 // 시간 단위: dt 1 = 1/60초 한 프레임.
 
@@ -109,9 +110,7 @@ class World {
 
   spawnRemnant() {
     const k = ++this.remnant, home = 1 + Math.floor(this.rng() * 9);
-    const lord = { id: `remnant${k}`, name_ko: `황건 잔당 ${k}`, name_zh: '黃巾', faction: 'yellow', role: 'lord', home,
-      leadership: 55, war: 60, intel: 30, politics: 25, charm: 40, debut_year: 184 };
-    return this.spawnWorm(lord, `remnant${k}`, null, '황건 잔당');
+    return this.spawnWorm(remnantLord(k, home), `remnant${k}`, null, '황건 잔당');
   }
 
   meta(w) {

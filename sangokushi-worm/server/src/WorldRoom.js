@@ -4,6 +4,7 @@ const { Room } = require('colyseus');
 const { World } = require('./sim');
 const { loadRoster } = require('./data');
 const { ClientView } = require('./view');
+const { compactMeta } = require('../../netcodec');
 
 const TICK_MS = 50;          // 20Hz
 const SUBSTEPS = 3;          // 틱마다 1/60초 단계를 3번 → 빠른 지렁이도 몸통을 뚫고 지나가지 않게
@@ -32,10 +33,12 @@ class WorldRoom extends Room {
     this.views.set(client.sessionId, new ClientView(this.world, client.sessionId));
     client.send('welcome', {
       sid: client.sessionId, name, roster: this.roster,
-      metas: [...this.world.worms.values()].map(w => this.world.meta(w)), mini: this.world.miniMap(),
+      metas: this.metas(), mini: this.world.miniMap(),
       available: this.world.available(), info: this.world.roundInfo(),
     });
   }
+
+  metas() { return [...this.world.worms.values()].map(w => compactMeta(this.world.meta(w), this.world.byId)); }
 
   onLeave(client) { this.world.leave(client.sessionId); this.views.delete(client.sessionId); }
 
@@ -51,8 +54,9 @@ class WorldRoom extends Room {
         if (!personal.has(e.sid)) personal.set(e.sid, []);
         personal.get(e.sid).push(['dead', { by: e.by, joined: e.joined, available: this.world.available() }]);
       } else if (e.type === 'round_start') {
-        shared.push(['round_start', { round: e.round, metas: [...this.world.worms.values()].map(w => this.world.meta(w)), available: this.world.available() }]);
-      } else shared.push([e.type, e]);
+        shared.push(['round_start', { round: e.round, metas: this.metas(), available: this.world.available() }]);
+      } else if (e.type === 'meta') shared.push(['meta', compactMeta(e.worm, this.world.byId)]);
+      else { const { type, ...rest } = e; shared.push([type, rest]); }   // 종류는 배열 첫 칸에 있으므로 내용에서 뺀다
     }
     const every = this.tickNo % 10 === 0;
     if (every) shared.push(['info', this.world.roundInfo()]);

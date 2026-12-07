@@ -133,7 +133,7 @@ try { $('nick').value = localStorage.getItem('sgw-nick') || ''; } catch {}
 function bind(r) {
   r.onMessage('welcome', m => {
     roster = new Map(m.roster.map(g => [g.id, g]));
-    metas = new Map(m.metas.map(x => [x.id, x]));
+    metas = new Map(m.metas.map(x => [x.id, NetCodec.expandMeta(x, roster)]));
     myName = m.name; info = m.info; available = m.available; miniPts = m.mini || [];
     $('join').hidden = true; showPick('출진할 인물을 고르라');
   });
@@ -146,7 +146,7 @@ function bind(r) {
   });
   const H = {};
   const on = (type, fn) => { H[type] = fn; };
-  on('meta', e => metas.set(e.worm.id, e.worm));
+  on('meta', c => metas.set(c.id, NetCodec.expandMeta(c, roster)));
   on('gone', e => metas.delete(e.id));
   on('log', e => log(e.text));
   on('tok', t => { scene.tokens = t; });
@@ -167,7 +167,7 @@ function bind(r) {
     setTimeout(() => showPick('재야에서 다시 일어서라', t + '. 남아 있는 재야 장수나 봇 군주로 곧바로 재출진할 수 있습니다.'), 900);
   });
   on('round_start', m => {
-    metas = new Map(m.metas.map(x => [x.id, x])); available = m.available; scene = newScene();
+    metas = new Map(m.metas.map(x => [x.id, NetCodec.expandMeta(x, roster)])); available = m.available; scene = newScene();
     $('end').hidden = true; log(`제${m.round}판 시작. 184년, 천하가 다시 어지러워졌다.`);
     showPick('새 판이 시작됐다');
   });

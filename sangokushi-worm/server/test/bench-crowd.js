@@ -4,7 +4,7 @@
 const { World } = require('../src/sim');
 const { ClientView } = require('../src/view');
 const { loadRoster } = require('../src/data');
-const { encodeSnap } = require('../../netcodec');
+const { compactMeta } = require('../../netcodec');
 
 const N = Number(process.argv[2] || 100), CLIENTS = Number(process.argv[3] || 40), SEC = 60, TICKS = SEC * 20;
 let seed = 7; const rng = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
@@ -38,7 +38,11 @@ for (let t = 0; t < TICKS; t++) {
   const t1 = process.hrtime.bigint();
   // WorldRoom.tick과 같은 방식으로 공용 이벤트·판 정보·미니맵을 만든다
   const shared = [];
-  for (const e of world.drainEvents()) if (e.type !== 'dead' && e.type !== 'round_start') shared.push([e.type, e]);
+  for (const e of world.drainEvents()) {
+    if (e.type === 'dead' || e.type === 'round_start') continue;
+    if (e.type === 'meta') shared.push(['meta', compactMeta(e.worm, world.byId)]);
+    else { const { type, ...rest } = e; shared.push([type, rest]); }
+  }
   const every = t % 10 === 0;
   if (every) shared.push(['info', world.roundInfo()]);
   const av = world.available(), k = JSON.stringify(av); if (k !== ak) { ak = k; shared.push(['avail', av]); }

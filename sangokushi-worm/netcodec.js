@@ -121,5 +121,42 @@
     return s;
   }
 
-  return { encodeSnap, decodeSnap, VERSION, MINI_Q };
+  // ---------- 세력 정보(meta) 줄이기 ----------
+  // 서버 안의 meta = { id, lord: 장수 객체 전체, fac, facName, player }. 클라이언트는 접속할 때 명단(roster)을 이미 받으므로
+  // 장수 객체 대신 번호만 보낸다.
+  //   명단의 군주가 자기 세력으로 출진: { id, l }
+  //   황건 잔당(명단에 없음):          { id, r: 번호 }   이름·세력은 remnantLord 틀에서 다시 만든다
+  //   재야 장수 독립 등 그 밖:          { id, l, f: 세력 키, fn: 세력 이름, o: 1(군주로 출진) }
+  //   플레이어가 조종 중이면 p: 닉네임
+  // 황건 잔당 군주 틀. 서버(spawnRemnant)와 클라이언트(복원)가 같은 함수를 쓴다.
+  function remnantLord(k, home = 5) {
+    return { id: `remnant${k}`, name_ko: `황건 잔당 ${k}`, name_zh: '黃巾', faction: 'yellow', role: 'lord', home,
+      leadership: 55, war: 60, intel: 30, politics: 25, charm: 40, debut_year: 184 };
+  }
+  const REMNANT_FAC = '황건 잔당';
+
+  function compactMeta(m, byId) {
+    const c = { id: m.id }, L = m.lord, g = byId.get(L.id);
+    const rk = /^remnant(\d+)$/.exec(L.id);
+    if (rk && !g && m.fac === L.id && m.facName === REMNANT_FAC) c.r = Number(rk[1]);
+    else if (g && g.role === 'lord' && L.role === 'lord' && m.fac === g.faction && !m.facName) c.l = L.id;
+    else if (g) { c.l = L.id; c.f = m.fac; if (m.facName) c.fn = m.facName; if (L.role !== g.role) c.o = 1; }
+    else { c.lord = L; c.f = m.fac; if (m.facName) c.fn = m.facName; }   // 명단에 없는 경우(현재는 없음): 통째로
+    if (m.player) c.p = m.player;
+    return c;
+  }
+
+  function expandMeta(c, byId) {
+    let lord, fac, facName = null;
+    if (c.r != null) { lord = remnantLord(c.r); fac = lord.id; facName = REMNANT_FAC; }
+    else {
+      const g = c.lord || byId.get(c.l);
+      lord = g && c.o ? { ...g, role: 'lord' } : g;
+      fac = c.f || (g && g.faction);
+      if (c.fn) facName = c.fn;
+    }
+    return { id: c.id, lord, fac, facName, player: c.p || null };
+  }
+
+  return { encodeSnap, decodeSnap, VERSION, MINI_Q, compactMeta, expandMeta, remnantLord };
 });

@@ -111,3 +111,26 @@ test('판 정보 JSON에는 더 이상 미니맵 좌표가 없고, 미니맵은 
   const { decodeSnap } = require('../../netcodec');
   assert.equal(decodeSnap(view.build([], mini).bytes).m.length, mini.length);
 });
+
+test('세력 정보는 번호만 보내고, 클라이언트가 명단으로 복원하면 원래 정보와 같다', () => {
+  const { compactMeta, expandMeta } = require('../../netcodec');
+  const { world } = setup();
+  world.join('q', '독립');
+  const tok = world.tokens[0];
+  assert.ok(tok, '재야 장수 토큰이 있어야 시험할 수 있다');
+  assert.equal(world.pick('q', tok.g.id).ok, true);           // 재야 장수 독립(역할이 군주로 바뀜)
+  world.spawnRemnant();                                         // 황건 잔당
+  const kinds = new Set();
+  for (const w of world.worms.values()) {
+    const full = world.meta(w), c = compactMeta(full, world.byId), back = expandMeta(JSON.parse(JSON.stringify(c)), world.byId);
+    kinds.add(c.r != null ? 'remnant' : c.f ? 'indep' : 'lord');
+    assert.equal(back.id, full.id);
+    assert.equal(back.fac, full.fac);
+    assert.equal(back.facName, full.facName);
+    assert.equal(back.player, full.player);
+    for (const k of ['id', 'name_ko', 'name_zh', 'faction', 'role', 'intel']) assert.equal(back.lord[k], full.lord[k], `${full.lord.id}.${k}`);
+    assert.ok(!c.lord, '명단에 있는 장수는 객체를 통째로 보내지 않는다');
+    assert.ok(JSON.stringify(c).length < 70, `${JSON.stringify(c)}`);
+  }
+  assert.deepEqual([...kinds].sort(), ['indep', 'lord', 'remnant']);
+});
