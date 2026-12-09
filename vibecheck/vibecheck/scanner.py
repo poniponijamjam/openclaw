@@ -1,0 +1,389 @@
+"""저장소(또는 압축 해제한 폴더)를 훑어 점검 결과를 만든다."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import rules as R
+from .external import run_gitleaks, run_npm_audit
+
+SKIP_DIRS = {
+    "node_modules", ".git", ".next", ".nuxt", ".svelte-kit", ".turbo", ".vercel", ".netlify",
+    "dist", "build", "out", "coverage", ".venv", "venv", "env", "__pycache__", ".pytest_cache",
+    "vendor", "Pods", ".expo", ".cache", ".idea", ".vscode",
+}
+SKIP_FILES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "poetry.lock", "Cargo.lock"}
+TEXT_EXT = {
+    ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".py", ".rb", ".php",
+    ".go", ".java", ".kt", ".cs", ".html", ".json", ".yml", ".yaml", ".toml", ".env", ".sql", ".rules",
+    ".sh", ".txt", ".md", ".ini", ".cfg", ".conf", ".xml", ".swift", ".dart",
+}
+MAX_BYTES = 1_000_000
+PLACEHOLDER_RE = re.compile(
+    r"(?i)(your[_\-]|xxx|<|example|changeme|change_me|placeholder|dummy|sample|replace|todo|\*\*\*|test123|password123?$"
+    r"|^env\(|^\$\{|^\$[A-Z_]|process\.env|os\.environ)"
+)
+IGNORE_MARK = "vibecheck:ignore"
+ENV_FILE_RE = re.compile(r"^\.env(\..+)?$")
+ENV_TEMPLATE_RE = re.compile(r"(?i)\.(example|sample|template|dist|defaults?)$")
+TEST_PATH_RE = re.compile(
+    r"(?i)(^|/)(tests?|__tests__|e2e|cypress|playwright|fixtures?|mocks?|__mocks__|docs?)(/|$)"
+    r"|\.(test|spec|stories)\.[a-z]+$|(^|/)test_[^/]*\.py$|_test\.(py|go)$|\.mdx?$"
+)
+# 비밀 규칙(구체적인 키 형식)은 테스트·문서에서도 검사하고, 그 외 코드 규칙은 건너뛴다
+ALWAYS_RULE_PREFIXES = ("secret.", "env.")
+SKIP_IN_TESTS = {"secret.generic_assignment"}
+# 알려진 안전 사용: shadcn/ui chart.tsx는 CSS 변수를 <style>에 넣으려고 dangerouslySetInnerHTML을 쓴다
+SAFE_FILES = {"code.dangerous_html": re.compile(r"(^|/)components/ui/chart\.(t|j)sx$|(^|/)sanitize[^/]*$")}
+PUBLIC_ENV_PREFIX_RE = re.compile(r"^(NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC|NUXT_PUBLIC|GATSBY)_")
+# 접두사가 없어도 성격상 공개되는 값 (Lovable 등이 자동 생성하는 .env에 흔함)
+PUBLIC_ENV_NAME_RE = re.compile(r"(?:_URL|_PROJECT_ID|_PROJECT_REF|_PUBLISHABLE_KEY|_ANON_KEY)$")
+# 사용자 입력이 아닌 관리용 스크립트 경로: 코드 패턴 규칙의 심각도를 한 단계 낮춘다
+ADMIN_SCRIPT_RE = re.compile(r"(?i)(^|/)(scripts?|tools?|verification|bin|seed|seeds)(/|$)")
+_DOWNGRADE = {R.CRITICAL: R.HIGH, R.HIGH: R.MEDIUM, R.MEDIUM: R.LOW, R.LOW: R.LOW}
+SERVER_PATH_PARTS = {"api", "server", "servers", "functions", "supabase", "scripts", "backend", "workers", "edge-functions", "migrations"}
+
+
+@dataclass
+class Finding:
+    rule_id: str
+    severity: str
+    file: str
+    line: int | None = None
+    snippet: str = ""
+    detail: str = ""
+    source: str = "vibecheck"
+
+    @property
+    def rule(self) -> R.Rule:
+        return R.ALL_RULES[self.rule_id]
+
+    def key(self):
+        return (self.rule_id, self.file, self.line, self.detail)
+
+
+@dataclass
+class ScanResult:
+    root: str
+    files_scanned: int = 0
+    findings: list[Finding] = field(default_factory=list)
+    tools: dict[str, str] = field(default_factory=dict)  # 외부 도구 이름 -> 상태 메모
+
+    @property
+    def score(self) -> int:
+        # 같은 규칙이 여러 번 나와도 감점은 규칙당 최대 2회까지만 반영 (한 원인으로 점수가 0이 되는 것 방지)
+        counted: dict[str, int] = {}
+        total = 0
+        for f in self.findings:
+            n = counted.get(f.rule_id, 0)
+            if n < 2:
+                total += R.SEVERITY_PENALTY[f.severity]
+                counted[f.rule_id] = n + 1
+        return max(0, 100 - total)
+
+    @property
+    def grade(self) -> str:
+        s = self.score
+        if s >= 90:
+            return "A"
+        if s >= 75:
+            return "B"
+        if s >= 60:
+            return "C"
+        if s >= 40:
+            return "D"
+        return "F"
+
+    def count(self, severity: str) -> int:
+        return sum(1 for f in self.findings if f.severity == severity)
+
+    @property
+    def verdict(self) -> str:
+        if self.count(R.CRITICAL):
+            return "출시 보류"
+        if self.count(R.HIGH):
+            return "수정 후 출시"
+        return "출시 가능"
+
+
+def mask(value: str) -> str:
+    v = value.strip()
+    if len(v) <= 8:
+        return "****"
+    return f"{v[:4]}****{v[-2:]}"
+
+
+def _list_files(root: Path) -> list[Path]:
+    """git 저장소면 추적 중인 파일 + 무시되지 않은 새 파일, 아니면 폴더 전체를 훑는다."""
+    if (root / ".git").exists():
+        try:
+            out = subprocess.run(
+                ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                capture_output=True, check=True, timeout=60,
+            ).stdout.decode("utf-8", "replace")
+            files = [root / p for p in out.split("\0") if p]
+            return [p for p in files if p.is_file() and not (set(p.relative_to(root).parts) & SKIP_DIRS)]
+        except (subprocess.SubprocessError, FileNotFoundError):
+            pass
+    found = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for name in filenames:
+            found.append(Path(dirpath) / name)
+    return found
+
+
+def _is_text_candidate(p: Path) -> bool:
+    if p.name in SKIP_FILES:
+        return False
+    if ENV_FILE_RE.match(p.name) or p.name.endswith(".rules") or p.name == "Dockerfile":
+        return True
+    return p.suffix.lower() in TEXT_EXT
+
+
+def _read(p: Path) -> str | None:
+    try:
+        if p.stat().st_size > MAX_BYTES:
+            return None
+        data = p.read_bytes()
+    except OSError:
+        return None
+    if b"\0" in data[:4096]:
+        return None
+    return data.decode("utf-8", "replace")
+
+
+def jwt_payload(token: str) -> dict:
+    try:
+        payload = token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        data = json.loads(base64.urlsafe_b64decode(payload))
+        return data if isinstance(data, dict) else {}
+    except (ValueError, IndexError, json.JSONDecodeError):
+        return {}
+
+
+def is_supabase_demo_jwt(token: str) -> bool:
+    """Supabase 로컬 개발 환경(supabase start)의 공개 기본 키. 운영 키가 아니므로 비밀 노출로 보지 않는다."""
+    return jwt_payload(token).get("iss") == "supabase-demo"
+
+
+def _jwt_role(token: str) -> str | None:
+    if is_supabase_demo_jwt(token):
+        return None
+    return jwt_payload(token).get("role")
+
+
+def _is_client_file(rel: Path, text: str) -> bool:
+    if re.search(r"""^\s*["']use client["']""", text, re.M):
+        return True
+    if set(p.lower() for p in rel.parts[:-1]) & SERVER_PATH_PARTS:
+        return False
+    if re.search(r"""^\s*["']use server["']""", text, re.M):
+        return False
+    return rel.suffix in {".jsx", ".tsx", ".vue", ".svelte"}
+
+
+def _scan_lines(rel: Path, text: str, out: list[Finding]) -> None:
+    ext = rel.suffix.lower()
+    rel_s = rel.as_posix()
+    is_test = bool(TEST_PATH_RE.search(rel_s))
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if IGNORE_MARK in line or len(line) > 2000:
+            continue
+        hits: list[tuple[R.LineRule, str]] = []
+        secrets: set[str] = set()
+        for lr in R.LINE_RULES:
+            if lr.extensions and ext not in lr.extensions:
+                continue
+            rid = lr.rule.id
+            if is_test and (rid in SKIP_IN_TESTS or not rid.startswith(ALWAYS_RULE_PREFIXES)):
+                continue
+            if rid in SAFE_FILES and SAFE_FILES[rid].search(rel_s):
+                continue
+            m = lr.pattern.search(line)
+            if not m:
+                continue
+            value = m.group(1) if m.groups() else m.group(0)
+            if lr.rule.id == "secret.generic_assignment" and PLACEHOLDER_RE.search(value):
+                continue
+            hits.append((lr, value))
+            if lr.secret:
+                secrets.add(value)
+        jwt_service = False
+        for m in R.JWT_RE.finditer(line):
+            secrets.add(m.group(0))  # anon 키라도 리포트에는 가려서 보여준다
+            if _jwt_role(m.group(0)) == "service_role":
+                jwt_service = True
+        # 같은 줄을 구체적인 비밀 규칙이 이미 잡았으면 일반 규칙은 생략
+        specific = any(lr.secret and lr.rule.id != "secret.generic_assignment" for lr, _ in hits) or jwt_service
+        snippet = line.strip()
+        for s in sorted(secrets, key=len, reverse=True):
+            snippet = snippet.replace(s, mask(s))
+        snippet = snippet[:200]
+        for lr, _ in hits:
+            if specific and lr.rule.id == "secret.generic_assignment":
+                continue
+            sev, detail = lr.rule.severity, ""
+            if lr.rule.id.startswith("code.") and ADMIN_SCRIPT_RE.search(rel_s):
+                sev, detail = _DOWNGRADE[sev], "관리용 스크립트 경로라 위험도 한 단계 낮춤"
+            out.append(Finding(lr.rule.id, sev, str(rel), lineno, snippet, detail=detail))
+        if jwt_service:
+            out.append(Finding(R.SUPABASE_SERVICE_ROLE_JWT.id, R.CRITICAL, str(rel), lineno, snippet))
+
+
+def _scan_supabase_sql(files: dict[Path, str], out: list[Finding]) -> None:
+    create_re = re.compile(
+        r"create\s+table\s+(?:if\s+not\s+exists\s+)?(?:\"?(\w+)\"?\.)?\"?(\w+)\"?", re.I
+    )
+    rls_re = re.compile(
+        r"alter\s+table\s+(?:only\s+)?(?:if\s+exists\s+)?(?:\"?(\w+)\"?\.)?\"?(\w+)\"?\s+enable\s+row\s+level\s+security",
+        re.I,
+    )
+    created: dict[str, tuple[Path, int]] = {}
+    enabled: set[str] = set()
+    dynamic_rls = False
+    sql_keywords = {"for", "if", "as", "the", "to", "with", "from", "table"}
+    for rel, raw in files.items():
+        # 주석을 같은 길이의 공백으로 바꿔 줄 번호를 유지한다
+        text = re.sub(r"--[^\n]*", lambda m: " " * len(m.group(0)), raw)
+        text = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.S)
+        if re.search(r"format\(\s*'[^']*enable\s+row\s+level\s+security", text, re.I):
+            dynamic_rls = True
+        for m in create_re.finditer(text):
+            schema = (m.group(1) or "public").lower()
+            if schema not in {"public"}:
+                continue  # auth, storage 등 Supabase 내부 스키마는 제외
+            name = m.group(2).lower()
+            if name in sql_keywords:
+                continue
+            created.setdefault(name, (rel, text.count("\n", 0, m.start()) + 1))
+        for m in rls_re.finditer(text):
+            enabled.add(m.group(2).lower())
+        for stmt_m in re.finditer(r"create\s+policy[^;]*;", text, re.I | re.S):
+            stmt = stmt_m.group(0)
+            if re.search(r"\bto\s+service_role\b", stmt, re.I):
+                continue  # 서버 전용 역할에만 허용하는 정책은 안전
+            if re.search(r"(?:using|with\s+check)\s*\(\s*true\s*\)", stmt, re.I):
+                is_select_only = re.search(r"\bfor\s+select\b", stmt, re.I) is not None
+                line = text.count("\n", 0, stmt_m.start()) + 1
+                f = Finding(
+                    R.SUPABASE_OPEN_POLICY.id,
+                    R.LOW if is_select_only else R.HIGH,
+                    str(rel), line, " ".join(stmt.split())[:200],
+                    detail="조회(select) 전용 공개 정책: 의도한 공개 데이터인지 확인" if is_select_only else "",
+                )
+                out.append(f)
+    for name, (rel, line) in sorted(created.items()):
+        if name not in enabled:
+            if dynamic_rls:
+                out.append(Finding(R.SUPABASE_NO_RLS.id, R.MEDIUM, str(rel), line, f"테이블: {name}",
+                                   detail=f"{name} (반복문으로 RLS를 켜는 코드가 있어 정적 확인 불가, Supabase 대시보드에서 확인 필요)"))
+            else:
+                out.append(Finding(R.SUPABASE_NO_RLS.id, R.HIGH, str(rel), line, f"테이블: {name}", detail=name))
+
+
+def _scan_firebase(rel: Path, text: str, out: list[Finding]) -> None:
+    if rel.name.endswith(".rules"):
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if re.search(r"allow\s+[\w\s,]+:\s*if\s+true\s*;", line) or re.search(r"allow\s+[\w\s,]+;\s*$", line):
+                out.append(Finding(R.FIREBASE_OPEN_RULES.id, R.CRITICAL, str(rel), lineno, line.strip()))
+    elif rel.name in {"database.rules.json", "firebase.rules.json"}:
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if re.search(r"\"\.(read|write)\"\s*:\s*(true|\"true\")", line):
+                out.append(Finding(R.FIREBASE_OPEN_RULES.id, R.CRITICAL, str(rel), lineno, line.strip()))
+
+
+def _env_file_finding(path: Path, rel: Path) -> Finding:
+    text = _read(path) or ""
+    names = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name = line.split("=", 1)[0].replace("export ", "").strip()
+        value = line.split("=", 1)[1].strip().strip("'\"")
+        if value:
+            names.append(name)
+    public_only = bool(names) and all(
+        PUBLIC_ENV_PREFIX_RE.match(n) or PUBLIC_ENV_NAME_RE.search(n) for n in names
+    ) and not any(
+        R.PUBLIC_ENV_SECRET.pattern.search(n) for n in names
+    )
+    if public_only or not names:
+        return Finding(R.ENV_FILE_PUBLIC_ONLY.id, R.LOW, str(rel), None, path.name,
+                       detail="값이 비어 있음" if not names else "공개 변수만 있음")
+    return Finding(R.ENV_FILE_COMMITTED.id, R.HIGH, str(rel), None, path.name)
+
+
+def scan(root: str | os.PathLike, *, use_external: bool = True, deps: bool = False) -> ScanResult:
+    root_p = Path(root).resolve()
+    result = ScanResult(root=str(root_p))
+    findings: list[Finding] = []
+    sql_files: dict[Path, str] = {}
+    has_gitignore_env = False
+    any_env_file = False
+
+    gi = root_p / ".gitignore"
+    if gi.exists():
+        gi_text = gi.read_text("utf-8", "replace")
+        has_gitignore_env = bool(re.search(r"^\s*/?\.env(\*|\b)", gi_text, re.M))
+
+    for path in _list_files(root_p):
+        rel = path.relative_to(root_p)
+        if ENV_FILE_RE.match(path.name) and not ENV_TEMPLATE_RE.search(path.name):
+            any_env_file = True
+            findings.append(_env_file_finding(path, rel))
+        if not _is_text_candidate(path):
+            continue
+        text = _read(path)
+        if text is None:
+            continue
+        result.files_scanned += 1
+        _scan_lines(rel, text, findings)
+        if path.suffix.lower() == ".sql":
+            sql_files[rel] = text
+        _scan_firebase(rel, text, findings)
+        if path.suffix.lower() in R.JS_EXT and "SERVICE_ROLE" in text.upper() and _is_client_file(rel, text):
+            for lineno, line in enumerate(text.splitlines(), 1):
+                code = line.strip()
+                if code.startswith(("//", "*", "/*", "#")) or IGNORE_MARK in line:
+                    continue
+                if re.search(r"SERVICE_ROLE_KEY|service_?role_?key|serviceRole(Key)?\b", code, re.I):
+                    findings.append(
+                        Finding(R.SERVICE_ROLE_IN_CLIENT.id, R.CRITICAL, str(rel), lineno, line.strip()[:200])
+                    )
+                    break
+
+    _scan_supabase_sql(sql_files, findings)
+
+    if not has_gitignore_env and not any_env_file:
+        findings.append(Finding(R.GITIGNORE_MISSING_ENV.id, R.LOW, ".gitignore", None, ""))
+
+    if use_external:
+        gl_findings, status = run_gitleaks(root_p)
+        result.tools["gitleaks"] = status
+        existing = {(f.file, f.line) for f in findings if f.rule.category == "secret"}
+        for f in gl_findings:
+            if (f.file, f.line) not in existing:
+                findings.append(f)
+    if deps:
+        npm_findings, status = run_npm_audit(root_p)
+        result.tools["npm audit"] = status
+        findings.extend(npm_findings)
+
+    seen = set()
+    unique = []
+    for f in findings:
+        if f.key() not in seen:
+            seen.add(f.key())
+            unique.append(f)
+    unique.sort(key=lambda f: (R.SEVERITY_ORDER[f.severity], f.rule_id, f.file, f.line or 0))
+    result.findings = unique
+    return result

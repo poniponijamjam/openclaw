@@ -1,0 +1,193 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from vibecheck import report
+from vibecheck.scanner import mask, scan
+
+from sample_apps import build_clean, build_vulnerable
+
+
+class VulnerableAppTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._td = tempfile.TemporaryDirectory()
+        cls.root = build_vulnerable(Path(cls._td.name))
+        cls.result = scan(cls.root, use_external=False)
+        cls.ids = {f.rule_id for f in cls.result.findings}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._td.cleanup()
+
+    def test_expected_rules_fire(self):
+        expected = {
+            "secret.openai",
+            "secret.aws",
+            "secret.supabase_service_role",
+            "env.public_prefix_secret",
+            "config.env_file_present",
+            "supabase.rls_disabled",
+            "supabase.policy_true",
+            "supabase.service_role_in_client",
+            "firebase.rules_open",
+            "code.sql_concat",
+            "code.dangerous_html",
+            "code.token_localstorage",
+            "config.cors_wildcard",
+            "config.debug_on",
+        }
+        self.assertTrue(expected <= self.ids, f"누락: {expected - self.ids}")
+
+    def test_rls_reports_only_missing_table(self):
+        tables = {f.detail for f in self.result.findings if f.rule_id == "supabase.rls_disabled"}
+        self.assertEqual(tables, {"orders"})
+
+    def test_select_only_true_policy_is_low(self):
+        sevs = sorted(f.severity for f in self.result.findings if f.rule_id == "supabase.policy_true")
+        self.assertEqual(sevs, ["high", "low"])
+
+    def test_anon_jwt_not_flagged_as_service_role(self):
+        files = {f.file for f in self.result.findings if f.rule_id == "secret.supabase_service_role"}
+        self.assertEqual(files, {"scripts/seed.js"})
+
+    def test_secrets_are_masked_in_output(self):
+        md = report.to_markdown(self.result, "sample")
+        html = report.to_html(self.result, "sample")
+        for f in self.result.findings:
+            if f.rule_id == "secret.openai":
+                self.assertIn("****", f.snippet)
+        self.assertNotIn("A1b2C3d4E5f6G7h8I9j0", md)
+        self.assertNotIn("A1b2C3d4E5f6G7h8I9j0", html)
+        self.assertNotIn("Z3Q4R5S6T7U8V9W0", md)
+
+    def test_verdict_and_grade(self):
+        self.assertEqual(self.result.verdict, "출시 보류")
+        self.assertEqual(self.result.grade, "F")
+
+    def test_combined_prompt_lists_every_rule(self):
+        prompt = report.combined_prompt(self.result)
+        for rid in self.ids:
+            from vibecheck.rules import ALL_RULES
+
+            self.assertIn(ALL_RULES[rid].title, prompt)
+
+
+class CleanAppTest(unittest.TestCase):
+    def test_clean_app_has_no_findings(self):
+        with tempfile.TemporaryDirectory() as td:
+            result = scan(build_clean(Path(td)), use_external=False)
+            self.assertEqual(
+                [(f.rule_id, f.file, f.line) for f in result.findings], [],
+            )
+            self.assertEqual(result.score, 100)
+            self.assertEqual(result.verdict, "출시 가능")
+
+
+class IgnoreAndPlaceholderTest(unittest.TestCase):
+    def test_ignore_comment_and_placeholders(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".gitignore").write_text(".env\n")
+            (root / "a.py").write_text(
+                'password = "your-password-here"\n'
+                'api_key = "realLookingValue123"  # vibecheck:ignore\n'
+                'secret = "Zx9QwErTy7Ui"\n'
+            )
+            result = scan(root, use_external=False)
+            hits = [(f.rule_id, f.line) for f in result.findings]
+            self.assertEqual(hits, [("secret.generic_assignment", 3)])
+
+
+class RealWorldFalsePositiveTest(unittest.TestCase):
+    """공개 저장소(vercel/nextjs-subscription-payments, mckaywrigley/chatbot-ui)에서 실제로 나왔던 오탐 재현."""
+
+    def test_known_false_positives_are_not_reported(self):
+        from sample_apps import _b64
+
+        demo = ".".join([_b64({"alg": "HS256"}), _b64({"iss": "supabase-demo", "role": "service_role"}), "c2lnbmF0dXJlLWZha2U"])
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".gitignore").write_text(".env*\n")
+            (root / "supabase").mkdir()
+            (root / "supabase" / "config.toml").write_text('auth_token = "env(SUPABASE_AUTH_TOKEN)"\nsecret = "env(SECRET_VALUE)"\n')
+            (root / "setup.sql").write_text(f"service_role_key TEXT := '{demo}';\n")
+            (root / "settings.tsx").write_text("const org = process.env.NEXT_PUBLIC_OPENAI_ORGANIZATION_ID;\n")
+            result = scan(root, use_external=False)
+            self.assertEqual([(f.rule_id, f.file) for f in result.findings], [])
+
+    def test_public_env_secret_names_still_caught(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".gitignore").write_text(".env*\n")
+            (root / "a.ts").write_text(
+                "const a = process.env.NEXT_PUBLIC_OPENAI_API_KEY;\n"
+                "const b = import.meta.env.VITE_ANTHROPIC_KEY;\n"
+                "const c = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;\n"
+                "const d = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;\n"
+            )
+            lines = [f.line for f in scan(root, use_external=False).findings if f.rule_id == "env.public_prefix_secret"]
+            self.assertEqual(lines, [1, 2, 3])
+
+    def test_vibe_app_false_positives(self):
+        """Lovable·shadcn 계열 공개 앱 6곳 점검에서 나온 오탐 재현."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".gitignore").write_text("node_modules\n")
+            (root / ".env").write_text(
+                'SUPABASE_PROJECT_ID="abc"\nSUPABASE_URL="https://x.supabase.co"\n'
+                'VITE_SUPABASE_URL="https://x.supabase.co"\nVITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_abc"\n'
+            )
+            ui = root / "src" / "components" / "ui"
+            ui.mkdir(parents=True)
+            (ui / "chart.tsx").write_text("<style dangerouslySetInnerHTML={{ __html: css }} />\n")
+            (root / "src" / "Editor.tsx").write_text(
+                "<button aria-label={`Delete ${post.title}`} />\n"
+                "if (window.confirm(`Delete ${post.title}?`)) {}\n"
+                "// 이 함수는 service_role 권한으로 실행됨\n"
+            )
+            (root / "src" / "login.test.ts").write_text('login({ password: "Abcdef123!" });\n')
+            mig = root / "supabase" / "migrations"
+            mig.mkdir(parents=True)
+            (mig / "1.sql").write_text(
+                "-- Create table for user XP\n"
+                "create table public.xp (id int, user_id uuid);\n"
+                "do $$ declare t text; begin for t in select tablename from pg_tables loop\n"
+                "execute format('alter table public.%I enable row level security', t); end loop; end $$;\n"
+                'create policy "svc" on public.xp for all to service_role using (true);\n'
+            )
+            (root / "scripts").mkdir()
+            (root / "scripts" / "audit.mjs").write_text("q(`select * from public.${table}`);\n")
+            result = scan(root, use_external=False)
+            got = sorted((f.rule_id, f.severity, f.file) for f in result.findings)
+            self.assertEqual(
+                got,
+                [
+                    ("code.sql_concat", "medium", "scripts/audit.mjs"),
+                    ("config.env_file_public_only", "low", ".env"),
+                    ("supabase.rls_disabled", "medium", "supabase/migrations/1.sql"),
+                ],
+            )
+
+    def test_real_sql_concat_still_caught(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".gitignore").write_text(".env\n")
+            (root / "q.ts").write_text(
+                "db.query(`DELETE FROM posts WHERE id = ${id}`);\n"
+                "db.query('SELECT * FROM users WHERE email = \\'' + email + '\\'');\n"
+                "db.query(`UPDATE users SET name = ${name}`);\n"
+            )
+            (root / "q.py").write_text('cur.execute(f"INSERT INTO t VALUES ({v})")\n')
+            hits = sorted((f.file, f.line) for f in scan(root, use_external=False).findings if f.rule_id == "code.sql_concat")
+            self.assertEqual(hits, [("q.py", 1), ("q.ts", 1), ("q.ts", 2), ("q.ts", 3)])
+
+
+class MaskTest(unittest.TestCase):
+    def test_mask(self):
+        self.assertEqual(mask("short"), "****")
+        self.assertEqual(mask("abcdefghijkl"), "abcd****kl")
+
+
+if __name__ == "__main__":
+    unittest.main()
