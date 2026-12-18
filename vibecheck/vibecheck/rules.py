@@ -492,6 +492,27 @@ SERVICE_ROLE_IN_CLIENT = _r(
     fix_prompt=SUPABASE_SERVICE_ROLE_JWT.fix_prompt,
 )
 
+API_ROUTE_NO_AUTH = _r(
+    id="api.route_no_auth",
+    severity=MEDIUM,
+    category="auth",
+    title="로그인 확인 없이 데이터를 바꾸는 서버 API",
+    explain=(
+        "데이터를 추가·수정·삭제하는 서버 API(POST/PUT/PATCH/DELETE)에서 로그인 사용자 확인 코드를 찾지 못했습니다. "
+        "주소만 알면 누구나 호출해 데이터를 바꿀 수 있습니다. service_role 키나 관리자 DB 연결을 쓰면 DB 권한 설정(RLS)도 적용되지 않아 더 위험합니다. "
+        "미들웨어 등 다른 곳에서 확인한다면 오탐일 수 있습니다."
+    ),
+    fix=(
+        "핸들러 맨 앞에서 로그인 사용자를 확인하고(Supabase: auth.getUser(), NextAuth: getServerSession(), Clerk: auth()), "
+        "없으면 401을 돌려주세요. 바꾸려는 데이터가 그 사용자 것인지도 확인하세요. 웹훅이라면 서명 검증을 넣으세요."
+    ),
+    fix_prompt=(
+        "이 서버 API 핸들러는 로그인 확인 없이 데이터를 바꾸고 있어. 핸들러 맨 앞에서 로그인 사용자를 확인하고 없으면 401을 돌려주게 해줘. "
+        "수정·삭제하는 데이터가 그 사용자 소유인지도 검사해줘. 외부 서비스 웹훅이면 로그인 대신 서명 검증을 넣어줘. "
+        "service_role 키를 쓰고 있다면 꼭 필요한지 검토하고, 가능하면 사용자 세션 기반 클라이언트로 바꿔줘."
+    ),
+)
+
 DEP_VULN = _r(
     id="deps.npm_audit",
     severity=HIGH,
@@ -527,6 +548,7 @@ ALL_RULES: dict[str, Rule] = {
         SUPABASE_OPEN_POLICY,
         FIREBASE_OPEN_RULES,
         SERVICE_ROLE_IN_CLIENT,
+        API_ROUTE_NO_AUTH,
         DEP_VULN,
         GITLEAKS_FINDING,
     )

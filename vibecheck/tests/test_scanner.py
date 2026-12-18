@@ -36,6 +36,7 @@ class VulnerableAppTest(unittest.TestCase):
             "code.token_localstorage",
             "config.cors_wildcard",
             "config.debug_on",
+            "api.route_no_auth",
         }
         self.assertTrue(expected <= self.ids, f"누락: {expected - self.ids}")
 
@@ -187,6 +188,58 @@ class MaskTest(unittest.TestCase):
     def test_mask(self):
         self.assertEqual(mask("short"), "****")
         self.assertEqual(mask("abcdefghijkl"), "abcd****kl")
+
+
+
+class ApiRouteAuthTest(unittest.TestCase):
+    """서버 API 인증 누락 규칙(api.route_no_auth)."""
+
+    def _scan(self, files: dict[str, str]):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".gitignore").write_text(".env*\n", "utf-8")
+            for rel, text in files.items():
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(text, "utf-8")
+            res = scan(root, use_external=False)
+            return [(f.file, f.severity) for f in res.findings if f.rule_id == "api.route_no_auth"]
+
+    def test_detects_unauthenticated_writes(self):
+        hits = self._scan({
+            "app/api/a/route.ts": "export async function POST(req: Request) {\n  await supabase.from('t').insert({ x: 1 });\n}\n",
+            "pages/api/b.ts": "export default async function h(req, res) {\n  if (req.method === 'DELETE') {\n"
+                              "    await prisma.post.delete({ where: { id: req.query.id } });\n  }\n}\n",
+            "supabase/functions/c/index.ts": "Deno.serve(async (req) => {\n  await db.from('t').upsert({ a: 1 });\n});\n",
+            "app/api/d/route.ts": "const admin = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!);\n"
+                                  "export const PATCH = async () => { await admin.from('t').update({ a: 1 }); };\n",
+        })
+        self.assertEqual(sorted(hits), [
+            ("app/api/a/route.ts", "medium"),
+            ("app/api/d/route.ts", "high"),
+            ("pages/api/b.ts", "medium"),
+            ("supabase/functions/c/index.ts", "medium"),
+        ])
+
+    def test_auth_webhook_and_read_only_are_not_flagged(self):
+        hits = self._scan({
+            "app/api/a/route.ts": "export async function POST() {\n  const { data: { user } } = await supabase.auth.getUser();\n"
+                                  "  if (!user) return new Response(null, { status: 401 });\n  await supabase.from('t').insert({ u: user.id });\n}\n",
+            "app/api/stripe/route.ts": "export async function POST(req) {\n  const ev = stripe.webhooks.constructEvent(body, sig, secret);\n"
+                                       "  await db.from('orders').update({ paid: true });\n}\n",
+            "app/api/list/route.ts": "export async function GET() {\n  return Response.json(await db.from('t').select('*'));\n}\n",
+            "app/api/chat/route.ts": "export async function POST(req) {\n  return Response.json(await openai.responses.create({ input: 'x' }));\n}\n",
+            "app/api/clerk/route.ts": "import { auth } from '@clerk/nextjs/server';\nexport async function DELETE() {\n"
+                                      "  const { userId } = await auth();\n  await db.from('t').delete().eq('owner', userId);\n}\n",
+        })
+        self.assertEqual(hits, [])
+
+    def test_auth_middleware_lowers_severity(self):
+        hits = self._scan({
+            "middleware.ts": "export async function middleware(req) {\n  return await updateSession(req);\n}\n",
+            "app/api/a/route.ts": "export async function POST() {\n  await supabase.from('t').insert({ x: 1 });\n}\n",
+        })
+        self.assertEqual(hits, [("app/api/a/route.ts", "low")])
 
 
 if __name__ == "__main__":

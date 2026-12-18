@@ -59,6 +59,16 @@ def build_vulnerable(root: Path) -> Path:
         "  const rows = await db.query(`SELECT * FROM orders WHERE user_id = ${id}`);\n"
         "  return new Response(JSON.stringify(rows), { headers: { 'Access-Control-Allow-Origin': '*' } });\n}\n",
     )
+    _w(
+        root,
+        "app/api/profile/route.ts",
+        "import { createClient } from '@supabase/supabase-js';\n"
+        "const admin = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);\n"
+        "export async function POST(req: Request) {\n"
+        "  const { userId, bio } = await req.json();\n"
+        "  await admin.from('profiles').update({ bio }).eq('user_id', userId);\n"
+        "  return Response.json({ ok: true });\n}\n",
+    )
     _w(root, "scripts/seed.js", f"const SUPABASE_KEY = '{service_jwt}';\nconst AWS = '{aws_key}';\n")
     _w(
         root,

@@ -300,6 +300,70 @@ def _scan_firebase(rel: Path, text: str, out: list[Finding]) -> None:
                 out.append(Finding(R.FIREBASE_OPEN_RULES.id, R.CRITICAL, str(rel), lineno, line.strip()))
 
 
+# --- 서버 API 인증 누락 -------------------------------------------------------
+# Next.js app router(route.ts), pages/api, Supabase Edge Function 만 본다.
+API_ROUTE_FILE_RE = re.compile(
+    r"(^|/)app/(.+/)?route\.(t|j)sx?$|(^|/)pages/api/.+\.(t|j)sx?$|(^|/)supabase/functions/[^/]+/index\.(t|j)s$"
+)
+MUTATING_HANDLER_RE = re.compile(
+    r"export\s+(?:async\s+)?(?:function\s+|const\s+)(POST|PUT|PATCH|DELETE)\b"
+    r"|req(?:uest)?\.method\s*={2,3}\s*['\"](POST|PUT|PATCH|DELETE)['\"]"
+)
+EDGE_FN_RE = re.compile(r"\b(Deno\.)?serve\s*\(")
+DB_WRITE_RE = re.compile(
+    # Supabase: .from('t')...insert/upsert/update/delete(
+    r"\.from\(\s*['\"`][^)]*\)(?:(?!\n\s*\n)[\s\S]){0,160}?\.(insert|upsert|update|delete)\s*\("
+    # Prisma·Drizzle 계열: prisma.post.create({ / db.user.delete({
+    r"|\b(prisma|db|tx)\.\w+\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\s*\("
+    r"|\b(db|tx)\.(insert|update|delete)\s*\("
+    # 직접 SQL
+    r"|\b(INSERT\s+INTO|UPDATE\s+[\w.\"]+\s+SET|DELETE\s+FROM)\b",
+    re.I,
+)
+AUTH_CHECK_RE = re.compile(
+    r"auth\.getUser\s*\(|auth\.getSession\s*\(|getServerSession\s*\(|getSession\s*\(|currentUser\s*\("
+    r"|\bauth\s*\(\s*\)|getAuth\s*\(|verifyIdToken\s*\(|jwt\.verify\s*\(|jwtVerify\s*\(|verifyToken\s*\("
+    r"|requireAuth|withAuth|requireUser|getUserOrThrow|validateRequest\s*\("
+    r"|headers?\.get\(\s*['\"]authorization['\"]|headers\[\s*['\"]authorization['\"]|headers\.authorization"
+    r"|x-api-key|CRON_SECRET|webhooks\.constructEvent|constructEventAsync|verifySignature|verifyWebhook"
+    r"|createHmac|timingSafeEqual|svix|Webhook\s*\("
+    # 프로젝트 자체 헬퍼(getServerProfile, getCurrentUser 등)와 401/403 응답
+    r"|\bget\w*(User|Profile|Session)\s*\(|['\"`]Unauthorized|status:\s*40[13]\b|\bstatus\(\s*40[13]\s*\)",
+    re.I,
+)
+SERVICE_CLIENT_RE = re.compile(r"SERVICE_ROLE|service_?role_?key|serviceRole", re.I)
+MIDDLEWARE_FILE_RE = re.compile(r"^(src/)?middleware\.(t|j)s$")
+
+
+def _has_auth_middleware(files: list[Path], root: Path) -> bool:
+    for p in files:
+        rel = p.relative_to(root).as_posix()
+        if MIDDLEWARE_FILE_RE.match(rel):
+            text = _read(p) or ""
+            if AUTH_CHECK_RE.search(text) or re.search(r"clerkMiddleware|authMiddleware|withAuth|updateSession", text):
+                return True
+    return False
+
+
+def _scan_api_route(rel: Path, text: str, out: list[Finding], auth_middleware: bool) -> None:
+    rel_s = rel.as_posix()
+    if not API_ROUTE_FILE_RE.search(rel_s) or TEST_PATH_RE.search(rel_s) or IGNORE_MARK in text:
+        return
+    is_edge = "supabase/functions/" in rel_s
+    handler = MUTATING_HANDLER_RE.search(text) or (EDGE_FN_RE.search(text) if is_edge else None)
+    if not handler or not DB_WRITE_RE.search(text) or AUTH_CHECK_RE.search(text):
+        return
+    lineno = text.count("\n", 0, handler.start()) + 1
+    snippet = text.splitlines()[lineno - 1].strip()[:200]
+    if auth_middleware:
+        sev, detail = R.LOW, "미들웨어에서 인증을 처리하는 것으로 보여 위험도를 낮춤. 이 경로가 미들웨어 적용 범위에 들어가는지 확인 필요"
+    elif SERVICE_CLIENT_RE.search(text):
+        sev, detail = R.HIGH, "service_role 키로 DB에 쓰므로 RLS가 적용되지 않음"
+    else:
+        sev, detail = R.API_ROUTE_NO_AUTH.severity, ""
+    out.append(Finding(R.API_ROUTE_NO_AUTH.id, sev, str(rel), lineno, snippet, detail=detail))
+
+
 def _env_file_finding(path: Path, rel: Path) -> Finding:
     text = _read(path) or ""
     names = []
@@ -335,7 +399,9 @@ def scan(root: str | os.PathLike, *, use_external: bool = True, deps: bool = Fal
         gi_text = gi.read_text("utf-8", "replace")
         has_gitignore_env = bool(re.search(r"^\s*/?\.env(\*|\b)", gi_text, re.M))
 
-    for path in _list_files(root_p):
+    all_files = _list_files(root_p)
+    auth_middleware = _has_auth_middleware(all_files, root_p)
+    for path in all_files:
         rel = path.relative_to(root_p)
         if ENV_FILE_RE.match(path.name) and not ENV_TEMPLATE_RE.search(path.name):
             any_env_file = True
@@ -350,6 +416,8 @@ def scan(root: str | os.PathLike, *, use_external: bool = True, deps: bool = Fal
         if path.suffix.lower() == ".sql":
             sql_files[rel] = text
         _scan_firebase(rel, text, findings)
+        if path.suffix.lower() in R.JS_EXT:
+            _scan_api_route(rel, text, findings, auth_middleware)
         if path.suffix.lower() in R.JS_EXT and "SERVICE_ROLE" in text.upper() and _is_client_file(rel, text):
             for lineno, line in enumerate(text.splitlines(), 1):
                 code = line.strip()

@@ -19,7 +19,7 @@ gitleaks(MIT 라이선스)가 설치되어 있으면 자동으로 함께 돌려 
 
 특정 줄을 점검에서 빼려면 그 줄에 `vibecheck:ignore` 주석을 붙이세요.
 
-## 점검 항목 (자체 규칙 28개)
+## 점검 항목 (자체 규칙 29개)
 
 | 분류 | 내용 |
 |---|---|
@@ -27,6 +27,7 @@ gitleaks(MIT 라이선스)가 설치되어 있으면 자동으로 함께 돌려 
 | 환경변수 | NEXT_PUBLIC_ / VITE_ 등 브라우저 공개 변수에 비밀 키, .env 파일 커밋(내용을 읽어 공개 값만 있으면 낮음으로 구분), .gitignore 누락 |
 | Supabase | RLS 꺼진 테이블, `using (true)` 정책(쓰기는 높음, 조회 전용은 낮음, `to service_role`은 제외), 브라우저 코드의 service_role 사용 |
 | Firebase | `allow read, write: if true` 규칙, Realtime DB `.read/.write: true` |
+| 서버 API | 데이터를 바꾸는 API(Next.js route, pages/api, Supabase Edge Function)에 로그인 확인이 없음. service_role로 쓰면 높음, 인증 미들웨어가 있으면 낮음 |
 | 코드 | SQL 문자열 이어붙이기, JWT 서명 검증 끔, eval, dangerouslySetInnerHTML/innerHTML, CORS `*`, 디버그 모드, localStorage 토큰, http:// 호출 |
 | 의존성(선택) | npm audit 결과 |
 
@@ -34,7 +35,7 @@ gitleaks(MIT 라이선스)가 설치되어 있으면 자동으로 함께 돌려 
 
 ## 정확도 검증 (2026-12-09)
 
-- 단위 테스트 14개: `PYTHONPATH=.:tests python3 -m unittest discover -s tests`
+- 단위 테스트 17개: `PYTHONPATH=.:tests python3 -m unittest discover -s tests`
 - 공개 템플릿 3곳(vercel/nextjs-subscription-payments, supabase-community/nextjs-openai-doc-search, mckaywrigley/chatbot-ui): 높음·치명 0건, 모두 A등급
 - GitHub에 공개된 Lovable+Supabase 앱 6곳: 1차 실행에서 나온 오탐을 원인별로 고쳐 회귀 테스트로 고정했습니다. 오탐 원인은 Supabase 로컬 기본 키, publishable/anon 키, `env()` 참조, shadcn chart.tsx, 화면 문구 속 "Delete", 테스트·문서 파일, 반복문으로 켜는 RLS, `to service_role` 정책, 관리용 스크립트였습니다.
 - 수정 후 남은 높음·치명 항목을 하나씩 확인했습니다. 실제 위험으로 판단한 항목은 마이그레이션에 노출된 Slack 웹훅, 브라우저 공개 변수의 Gemini 키, 로그인 사용자 누구나 쓰기 가능한 정책입니다. 오탐으로 남은 것은 1건(스캐너 테스트용 가짜 Stripe 키 문자열)입니다.
@@ -42,7 +43,7 @@ gitleaks(MIT 라이선스)가 설치되어 있으면 자동으로 함께 돌려 
 
 ## 한계
 
-자동 규칙 점검이며 침투 테스트, 보안 인증, 법률 검토가 아닙니다. 서버 로직의 권한 누락(예: API가 로그인 사용자 본인 데이터인지 확인하지 않음)은 대부분 찾지 못합니다. 배포된 사이트를 밖에서 들여다보는 점검(헤더, 노출된 소스맵 등)은 아직 없습니다.
+자동 규칙 점검이며 침투 테스트, 보안 인증, 법률 검토가 아닙니다. 서버 API 인증 누락은 파일 단위 휴리스틱으로만 찾습니다(로그인 확인 코드가 파일 안에 있는지). 로그인은 확인하지만 남의 데이터를 바꿀 수 있는 소유권 누락은 찾지 못합니다. 배포된 사이트를 밖에서 들여다보는 점검(헤더, 노출된 소스맵 등)은 아직 없습니다.
 
 ## 구조
 
