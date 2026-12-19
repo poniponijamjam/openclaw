@@ -513,6 +513,67 @@ API_ROUTE_NO_AUTH = _r(
     ),
 )
 
+# ---------------------------------------------------------------------------
+# 배포된 사이트 외부 점검 (--url)
+# ---------------------------------------------------------------------------
+
+WEB_NO_HTTPS = _r(
+    id="web.no_https",
+    severity=HIGH,
+    category="web",
+    title="사이트가 HTTPS를 쓰지 않음",
+    explain="접속 주소가 http:// 로 끝까지 열립니다. 로그인 정보와 데이터가 암호화되지 않은 채 오갑니다.",
+    fix="호스팅(Vercel, Netlify 등)에서 HTTPS를 켜고 http 요청을 https로 자동 이동시키세요.",
+    fix_prompt="배포된 사이트가 http로 열려. 호스팅 설정에서 HTTPS를 켜고, 모든 http 요청을 https로 리다이렉트하도록 설정 방법을 알려줘.",
+)
+
+WEB_MISSING_HEADERS = _r(
+    id="web.missing_security_headers",
+    severity=LOW,
+    category="web",
+    title="기본 보안 헤더가 빠져 있음",
+    explain="브라우저가 사이트를 보호하도록 알려 주는 응답 헤더 일부가 없습니다. 바로 뚫리는 문제는 아니지만 XSS·클릭재킹 피해를 키울 수 있습니다.",
+    fix="Content-Security-Policy, X-Content-Type-Options: nosniff, Referrer-Policy, X-Frame-Options(또는 CSP frame-ancestors), HSTS를 추가하세요.",
+    fix_prompt=(
+        "배포 사이트 응답에 보안 헤더가 빠져 있어. 이 프로젝트 프레임워크(예: next.config.js의 headers(), vercel.json, netlify.toml)에 맞게 "
+        "X-Content-Type-Options, Referrer-Policy, X-Frame-Options, Strict-Transport-Security를 추가하고, "
+        "Content-Security-Policy는 사이트가 깨지지 않도록 report-only로 먼저 넣는 방법을 알려줘."
+    ),
+)
+
+WEB_ENV_EXPOSED = _r(
+    id="web.env_exposed",
+    severity=CRITICAL,
+    category="web",
+    title=".env 파일이 인터넷에 공개됨",
+    explain="사이트 주소 뒤에 /.env 를 붙이면 환경변수 파일이 그대로 내려옵니다. 안에 든 키는 이미 유출된 것으로 봐야 합니다.",
+    fix="즉시 해당 파일을 배포물에서 빼고, 파일 안의 모든 키를 폐기·재발급하세요.",
+    fix_prompt=(
+        "배포된 사이트에서 /.env 파일이 공개되어 있어. 이 파일이 배포 폴더(public, dist, build 등)에 들어가는 원인을 찾아서 막아줘. "
+        "그리고 그 파일에 있던 키 목록을 정리해서 각각 어디서 폐기·재발급해야 하는지 알려줘."
+    ),
+)
+
+WEB_GIT_EXPOSED = _r(
+    id="web.git_exposed",
+    severity=HIGH,
+    category="web",
+    title=".git 폴더가 인터넷에 공개됨",
+    explain="사이트에서 /.git/ 경로가 열려 있어 소스 코드와 커밋 기록을 내려받을 수 있습니다. 과거 커밋의 비밀 키도 함께 노출됩니다.",
+    fix="웹 서버에서 .git 경로를 차단하고 배포물에서 .git 폴더를 빼세요. 과거 커밋에 있던 키는 재발급하세요.",
+    fix_prompt="배포된 사이트에서 /.git/ 경로가 열려 있어. 배포 방식에 맞게 .git 폴더가 업로드되지 않게 하고 서버에서 숨김 경로 접근을 막는 설정을 만들어줘.",
+)
+
+WEB_SOURCEMAP_EXPOSED = _r(
+    id="web.sourcemap_exposed",
+    severity=MEDIUM,
+    category="web",
+    title="소스맵(.map)이 공개되어 원본 코드가 보임",
+    explain="배포된 JS의 소스맵이 열려 있어 누구나 압축 전 원본 코드를 볼 수 있습니다. 내부 API 경로나 실수로 넣은 값이 드러날 수 있습니다.",
+    fix="운영 빌드에서 소스맵을 끄거나(Next.js: productionBrowserSourceMaps: false, Vite: build.sourcemap: false) 오류 추적 서비스에만 업로드하세요.",
+    fix_prompt="운영 사이트에서 JS 소스맵이 공개돼. 이 프로젝트 빌드 설정에서 운영용 공개 소스맵을 끄고, 오류 추적용으로 필요하면 Sentry 등에만 업로드하도록 바꿔줘.",
+)
+
 DEP_VULN = _r(
     id="deps.npm_audit",
     severity=HIGH,
@@ -549,6 +610,11 @@ ALL_RULES: dict[str, Rule] = {
         FIREBASE_OPEN_RULES,
         SERVICE_ROLE_IN_CLIENT,
         API_ROUTE_NO_AUTH,
+        WEB_NO_HTTPS,
+        WEB_MISSING_HEADERS,
+        WEB_ENV_EXPOSED,
+        WEB_GIT_EXPOSED,
+        WEB_SOURCEMAP_EXPOSED,
         DEP_VULN,
         GITLEAKS_FINDING,
     )

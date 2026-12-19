@@ -13,13 +13,17 @@ python3 -m vibecheck <점검할 폴더> -o report.md          # Markdown
 python3 -m vibecheck <점검할 폴더> -o report.json        # 기계용
 python3 -m vibecheck <점검할 폴더> --deps                # npm audit까지 (네트워크 필요)
 python3 -m vibecheck <점검할 폴더> --fail-on high        # CI용: 높음 이상이면 종료 코드 1
+python3 -m vibecheck <점검할 폴더> --url https://예시.com  # 배포된 사이트도 밖에서 점검
+python3 -m vibecheck --url https://예시.com              # 코드 없이 사이트만 점검
 ```
 
 gitleaks(MIT 라이선스)가 설치되어 있으면 자동으로 함께 돌려 결과를 합칩니다. 경로를 직접 지정하려면 `VIBECHECK_GITLEAKS=/경로/gitleaks`를 쓰세요. 없으면 건너뛰고 리포트에 "사용하지 않음"으로 남깁니다.
 
+`--url` 점검은 사이트 주인이 동의한 경우에만 쓰세요. 공격 시도 없이 누구나 받을 수 있는 공개 응답만 읽습니다(메인 페이지, 같은 출처 JS 최대 15개, /.env·/.git/config 등 고정 경로 몇 개).
+
 특정 줄을 점검에서 빼려면 그 줄에 `vibecheck:ignore` 주석을 붙이세요.
 
-## 점검 항목 (자체 규칙 29개)
+## 점검 항목 (자체 규칙 34개)
 
 | 분류 | 내용 |
 |---|---|
@@ -28,6 +32,7 @@ gitleaks(MIT 라이선스)가 설치되어 있으면 자동으로 함께 돌려 
 | Supabase | RLS 꺼진 테이블, `using (true)` 정책(쓰기는 높음, 조회 전용은 낮음, `to service_role`은 제외), 브라우저 코드의 service_role 사용 |
 | Firebase | `allow read, write: if true` 규칙, Realtime DB `.read/.write: true` |
 | 서버 API | 데이터를 바꾸는 API(Next.js route, pages/api, Supabase Edge Function)에 로그인 확인이 없음. service_role로 쓰면 높음, 인증 미들웨어가 있으면 낮음 |
+| 배포 사이트(--url) | HTTPS 미사용, 보안 헤더 누락, /.env·/.git 공개(내용 형식까지 확인해 SPA 대체 페이지는 제외), 소스맵 공개, 브라우저로 내려가는 JS 번들 속 비밀 키 |
 | 코드 | SQL 문자열 이어붙이기, JWT 서명 검증 끔, eval, dangerouslySetInnerHTML/innerHTML, CORS `*`, 디버그 모드, localStorage 토큰, http:// 호출 |
 | 의존성(선택) | npm audit 결과 |
 
@@ -35,7 +40,7 @@ gitleaks(MIT 라이선스)가 설치되어 있으면 자동으로 함께 돌려 
 
 ## 정확도 검증 (2026-12-09)
 
-- 단위 테스트 17개: `PYTHONPATH=.:tests python3 -m unittest discover -s tests`
+- 단위 테스트 20개(배포 사이트 점검은 로컬 테스트 서버로 검증): `PYTHONPATH=.:tests python3 -m unittest discover -s tests`
 - 공개 템플릿 3곳(vercel/nextjs-subscription-payments, supabase-community/nextjs-openai-doc-search, mckaywrigley/chatbot-ui): 높음·치명 0건, 모두 A등급
 - GitHub에 공개된 Lovable+Supabase 앱 6곳: 1차 실행에서 나온 오탐을 원인별로 고쳐 회귀 테스트로 고정했습니다. 오탐 원인은 Supabase 로컬 기본 키, publishable/anon 키, `env()` 참조, shadcn chart.tsx, 화면 문구 속 "Delete", 테스트·문서 파일, 반복문으로 켜는 RLS, `to service_role` 정책, 관리용 스크립트였습니다.
 - 수정 후 남은 높음·치명 항목을 하나씩 확인했습니다. 실제 위험으로 판단한 항목은 마이그레이션에 노출된 Slack 웹훅, 브라우저 공개 변수의 Gemini 키, 로그인 사용자 누구나 쓰기 가능한 정책입니다. 오탐으로 남은 것은 1건(스캐너 테스트용 가짜 Stripe 키 문자열)입니다.
@@ -43,7 +48,7 @@ gitleaks(MIT 라이선스)가 설치되어 있으면 자동으로 함께 돌려 
 
 ## 한계
 
-자동 규칙 점검이며 침투 테스트, 보안 인증, 법률 검토가 아닙니다. 서버 API 인증 누락은 파일 단위 휴리스틱으로만 찾습니다(로그인 확인 코드가 파일 안에 있는지). 로그인은 확인하지만 남의 데이터를 바꿀 수 있는 소유권 누락은 찾지 못합니다. 배포된 사이트를 밖에서 들여다보는 점검(헤더, 노출된 소스맵 등)은 아직 없습니다.
+자동 규칙 점검이며 침투 테스트, 보안 인증, 법률 검토가 아닙니다. 서버 API 인증 누락은 파일 단위 휴리스틱으로만 찾습니다(로그인 확인 코드가 파일 안에 있는지). 로그인은 확인하지만 남의 데이터를 바꿀 수 있는 소유권 누락은 찾지 못합니다. 배포 사이트 점검은 실제 외부 사이트에서는 아직 검증하지 않았습니다(로컬 테스트 서버로만 확인).
 
 ## 구조
 
