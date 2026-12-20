@@ -1,0 +1,38 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+body{width:652px;height:488px;overflow:hidden;background:#0f1a2b;color:#fff}
+.wrap{padding:34px 36px;height:100%;display:flex;flex-direction:column}
+.kicker{font-size:15px;color:#8fb4ff;font-weight:700;letter-spacing:.5px}
+h1{font-size:40px;line-height:1.22;font-weight:900;margin-top:10px}
+h1 em{font-style:normal;color:#ffb74d}
+.row{display:flex;gap:18px;margin-top:auto;align-items:flex-end}
+.card{background:#fff;color:#15171c;border-radius:14px;padding:16px 18px;width:250px}
+.score{font-size:54px;font-weight:900;line-height:1}
+.score small{font-size:18px;color:#666;font-weight:700}
+.verdict{margin-top:6px;font-weight:700;color:#c62828}
+.items{margin-top:10px;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.list{flex:1;font-size:17px;line-height:1.75}
+.list b{color:#ffb74d}
+.tools{font-size:12.5px;color:#9fb0c8;margin-top:14px}
+</style></head><body><div class="wrap">
+<div class="kicker">Lovable · Bolt · v0 · Cursor · Claude Code</div>
+<h1>AI로 만든 웹앱,<br>출시 전에 <em>보안 실수</em> 점검</h1>
+<div class="row">
+ <div class="card">
+  <div style="font-size:12px;color:#888">샘플 성적표 (가짜 앱)</div>
+  <div class="score">0<small> / 100 · F</small></div>
+  <div class="verdict">출시 보류</div>
+  <div class="items">
+   <div><span class="badge crit">치명</span> API 키 노출</div>
+   <div><span class="badge high">높음</span> Supabase RLS 꺼짐</div>
+   <div><span class="badge med">보통</span> CORS 전체 허용</div>
+  </div>
+ </div>
+ <div class="list">
+  <div><b>1</b> 100점 점수 + 출시 판정</div>
+  <div><b>2</b> 문제마다 쉬운 한국어 설명</div>
+  <div><b>3</b> AI에 붙여넣는 수정 요청 문장</div>
+  <div class="tools">비밀 키 · Supabase · Firebase · 서버 API 등 34개 항목</div>
+ </div>
+</div>
+</div></body></html>

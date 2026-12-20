@@ -1,0 +1,85 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+body{width:860px}
+section{padding:56px 56px}
+h2{font-size:32px;font-weight:900;line-height:1.3}
+h2 em{font-style:normal;color:#ef6c00}
+p.lead{font-size:18px;color:#444;margin-top:12px;line-height:1.7}
+.dark{background:#0f1a2b;color:#fff}.dark p.lead{color:#c5d2e6}
+.gray{background:#f4f6f9}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:28px}
+.box{background:#fff;border:1px solid #e3e7ee;border-radius:14px;padding:20px 22px;font-size:16px;line-height:1.6}
+.box h3{font-size:18px;margin:8px 0 4px}
+.steps{margin-top:28px;display:flex;flex-direction:column;gap:14px}
+.step{display:flex;gap:16px;align-items:flex-start;font-size:17px;line-height:1.6}
+.num{flex:none;width:38px;height:38px;border-radius:50%;background:#ef6c00;color:#fff;font-weight:900;display:flex;align-items:center;justify-content:center}
+.report{margin-top:28px;background:#fff;color:#15171c;border-radius:16px;padding:24px;font-size:15px;line-height:1.65}
+.prompt{background:#f1f4f9;border-left:4px solid #3c6fd8;padding:12px 14px;border-radius:0 8px 8px 0;margin-top:10px;font-size:14px}
+table{width:100%;border-collapse:collapse;margin-top:26px;font-size:16px}
+th,td{border-bottom:1px solid #e3e7ee;padding:14px 10px;text-align:left;vertical-align:top}
+th{background:#f4f6f9}
+td.price{font-weight:900;white-space:nowrap}
+ul.no{margin-top:20px;padding-left:22px;font-size:16px;line-height:1.9;color:#444}
+.note{font-size:13px;color:#888;margin-top:16px}
+</style></head><body>
+
+<section class="dark">
+ <h2>AI가 만들어 준 앱,<br><em>그대로 공개해도 괜찮을까요?</em></h2>
+ <p class="lead">AI 코딩 도구는 빠르지만, 비밀 키를 브라우저 코드에 넣거나 데이터베이스 접근 제한을 빠뜨리는 실수를 자주 남깁니다. 출시 전에 한 번 점검해 드립니다.</p>
+</section>
+
+<section>
+ <h2>자주 찾는 문제</h2>
+ <div class="grid">
+  <div class="box"><span class="badge crit">치명</span><h3>API 키 노출</h3>OpenAI·Gemini·AWS 키가 코드나 브라우저용 환경변수(NEXT_PUBLIC_, VITE_)에 들어간 경우</div>
+  <div class="box"><span class="badge crit">치명</span><h3>관리자 키를 화면 코드에서 사용</h3>Supabase service_role 키를 프론트엔드에서 쓰면 데이터베이스 권한 설정이 모두 무시됩니다</div>
+  <div class="box"><span class="badge high">높음</span><h3>Supabase RLS 누락</h3>테이블 접근 제한이 꺼져 있거나, 누구에게나 허용(using (true))된 정책</div>
+  <div class="box"><span class="badge high">높음</span><h3>로그인 확인 없는 서버 API</h3>주소만 알면 누구나 데이터를 추가·수정·삭제할 수 있는 상태</div>
+  <div class="box"><span class="badge crit">치명</span><h3>열려 있는 Firebase 규칙</h3>누구나 읽고 쓸 수 있는 데이터베이스 규칙</div>
+  <div class="box"><span class="badge high">높음</span><h3>배포 사이트 노출 (선택)</h3>사이트 주인 동의 시, 공개된 .env·.git 파일과 JS 번들 속 키를 밖에서 확인</div>
+ </div>
+</section>
+
+<section class="gray">
+ <h2>이렇게 받아 보십니다</h2>
+ <div class="report">
+  <div style="font-size:13px;color:#888">샘플 리포트 일부 (가짜 앱으로 만든 예시)</div>
+  <div style="font-size:28px;font-weight:900;margin-top:4px">0 / 100 · F 등급 · <span style="color:#c62828">출시 보류</span></div>
+  <div style="margin-top:14px"><span class="badge crit">치명</span> <b>OpenAI API 키가 코드에 노출됨</b></div>
+  <div style="color:#555;margin-top:6px"><b>왜 위험한가:</b> 이 키가 있으면 누구나 내 계정으로 OpenAI를 호출할 수 있고, 요금이 내 카드로 청구됩니다.</div>
+  <div style="color:#555;margin-top:4px"><b>위치:</b> <span class="mono">lib/openai.ts:2</span>, <span class="mono">.env.local:2</span> (키는 가려서 표시)</div>
+  <div class="prompt"><b>AI 코딩 도구에 붙여넣을 수정 요청:</b> 이 프로젝트 코드에 OpenAI API 키가 직접 적혀 있습니다. (1) 코드에 적힌 값을 모두 지우고 서버 쪽 환경변수에서 읽도록 바꿔줘. (2) 이 키를 쓰는 호출은 서버 API 라우트나 서버 함수로 옮겨줘. ...</div>
+ </div>
+ <p class="note">docs/samples/sample-vulnerable-app 에서 일부를 줄여 옮김. 실제 리포트 내용은 점검 결과에 따라 달라집니다.</p>
+</section>
+
+<section>
+ <h2>진행 순서</h2>
+ <div class="steps">
+  <div class="step"><div class="num">1</div><div>GitHub 저장소 읽기 권한 또는 코드 압축 파일을 보내 주세요. <b>.env 원본(비밀 키)은 보내지 마세요.</b></div></div>
+  <div class="step"><div class="num">2</div><div>자동 점검 후 사람이 결과를 한 번 더 검토해 잘못 잡힌 항목을 지웁니다.</div></div>
+  <div class="step"><div class="num">3</div><div>한국어 성적표(HTML)와 AI 수정 요청 문장을 전달합니다.</div></div>
+  <div class="step"><div class="num">4</div><div>받은 코드는 점검 후 7일 안에 삭제합니다.</div></div>
+ </div>
+</section>
+
+<section class="gray">
+ <h2>가격</h2>
+ <table>
+  <tr><th>단계</th><th>내용</th><th>가격</th></tr>
+  <tr><td><b>기본</b></td><td>자동 점검 + 성적표 + 수정 요청 문장, 사람 검토 1회</td><td class="price">39,000원</td></tr>
+  <tr><td><b>표준</b></td><td>기본 + 항목별 해설·우선순위 + 수정 후 재점검 1회</td><td class="price">89,000원</td></tr>
+  <tr><td><b>수정 포함</b></td><td>표준 + 치명·높음 항목 직접 수정(최대 5건) 후 재점검</td><td class="price">220,000원</td></tr>
+ </table>
+ <p class="note">[초안] 가격은 확정 전 임시안입니다.</p>
+</section>
+
+<section>
+ <h2>하지 않는 것</h2>
+ <ul class="no">
+  <li>침투 테스트, 보안 인증, 법률 검토</li>
+  <li>동의받지 않은 사이트에 대한 점검</li>
+  <li>"이 점검을 통과하면 안전하다"는 보증 (찾지 못하는 문제도 있습니다)</li>
+ </ul>
+</section>
+</body></html>
