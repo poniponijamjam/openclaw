@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>바이브코딩 출시 전 점검</title>
+<meta name="description" content="AI로 만든 웹앱의 비밀 키 노출, Supabase RLS 누락 같은 보안 실수를 출시 전에 점검하고 한국어 성적표로 알려 드립니다.">
+<!-- 초안: 배포하지 않음. 가격·보관 기간은 확정 전 임시안. 신청 버튼은 연결된 곳이 없음 -->
+<style>
+:root{--bg:#ffffff;--fg:#15171c;--mute:#5b6270;--line:#e3e7ee;--soft:#f4f6f9;--hero:#0f1a2b;--heroFg:#ffffff;--acc:#ef6c00;--link:#3c6fd8;
+--crit:#c62828;--high:#ef6c00;--med:#f9a825}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#13161b;--fg:#e9ecf2;--mute:#a2aab8;--line:#2b313b;--soft:#1a1e25;--hero:#0b1220;--link:#7ea2ef}}
+:root[data-theme="dark"]{--bg:#13161b;--fg:#e9ecf2;--mute:#a2aab8;--line:#2b313b;--soft:#1a1e25;--hero:#0b1220;--link:#7ea2ef}
+*{box-sizing:border-box;margin:0;padding:0}
+body{word-break:keep-all;background:var(--bg);color:var(--fg);font:16px/1.7 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","WenQuanYi Zen Hei",sans-serif}
+.w{max-width:880px;margin:0 auto;padding:0 16px}
+section{padding:56px 0}
+.soft{background:var(--soft)}
+.hero{background:var(--hero);color:var(--heroFg);padding:72px 0 64px}
+.kick{color:#8fb4ff;font-weight:700;font-size:14px}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.25;margin:10px 0 16px;font-weight:900}
+h1 em{font-style:normal;color:#ffb74d}
+.hero p{color:#c5d2e6;max-width:640px}
+.cta{display:inline-block;margin-top:26px;background:var(--acc);color:#fff;font-weight:700;padding:12px 22px;border-radius:10px;text-decoration:none}
+.cta[aria-disabled="true"]{opacity:.85;cursor:not-allowed}
+.small{font-size:13px;color:var(--mute);margin-top:10px}
+.hero .small{color:#9fb0c8}
+h2{font-size:clamp(24px,4vw,30px);line-height:1.3;margin-bottom:8px}
+.lead{color:var(--mute)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:24px}
+.card{border:1px solid var(--line);border-radius:14px;padding:18px 20px;background:var(--bg)}
+.card h3{font-size:17px;margin:8px 0 4px}
+.card p{font-size:15px;color:var(--mute)}
+.b{display:inline-block;border-radius:6px;padding:1px 9px;font-size:13px;font-weight:700;color:#fff}
+.crit{background:var(--crit)}.high{background:var(--high)}.med{background:var(--med);color:#15171c}
+.report{border:1px solid var(--line);border-radius:16px;padding:22px;margin-top:22px;background:var(--bg)}
+.score{font-size:26px;font-weight:900}
+.prompt{background:var(--soft);border-left:4px solid var(--link);padding:12px 14px;border-radius:0 8px 8px 0;margin-top:12px;font-size:14.5px}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.92em}
+ol.steps{margin-top:20px;padding-left:22px}
+ol.steps li{margin:8px 0}
+.tbl{overflow-x:auto;margin-top:22px}
+table{width:100%;border-collapse:collapse;min-width:520px}
+th,td{border-bottom:1px solid var(--line);padding:12px 10px;text-align:left;vertical-align:top}
+th{background:var(--soft)}
+td.p{font-weight:900;white-space:nowrap}
+ul.plain{margin-top:16px;padding-left:22px}
+details{border-bottom:1px solid var(--line);padding:12px 0}
+summary{cursor:pointer;font-weight:700}
+details p{color:var(--mute);margin-top:6px}
+footer{padding:28px 0 48px;color:var(--mute);font-size:13px;border-top:1px solid var(--line)}
+a{color:var(--link)}
+</style>
+</head>
+<body>
+
+<header class="hero"><div class="w">
+  <div class="kick">Lovable · Bolt · v0 · Cursor · Claude Code로 만든 웹앱</div>
+  <h1>출시 버튼 누르기 전에,<br><em>보안 실수</em>부터 점검하세요</h1>
+  <p>AI 코딩 도구는 빠르지만 비밀 키를 브라우저 코드에 넣거나 데이터베이스 접근 제한을 빠뜨리는 실수를 자주 남깁니다. 코드를 보내 주시면 한국어 성적표와 AI에 그대로 붙여넣는 수정 요청 문장으로 알려 드립니다.</p>
+  <a class="cta" href="#apply" aria-disabled="true">무료 점검 신청 (준비 중)</a>
+  <div class="small">개발자가 아니어도 읽을 수 있게 씁니다.</div>
+</div></header>
+
+<section><div class="w">
+  <h2>자주 찾는 문제</h2>
+  <p class="lead">자동 점검 34개 항목 중 바이브코딩 앱에서 특히 많이 나오는 것들입니다.</p>
+  <div class="grid">
+    <div class="card"><span class="b crit">치명</span><h3>API 키 노출</h3><p>OpenAI·Gemini·AWS 키가 코드나 브라우저용 환경변수(<code>NEXT_PUBLIC_</code>, <code>VITE_</code>)에 들어간 경우</p></div>
+    <div class="card"><span class="b crit">치명</span><h3>관리자 키를 화면 코드에서 사용</h3><p>Supabase service_role 키를 프론트엔드에서 쓰면 데이터베이스 권한 설정이 모두 무시됩니다</p></div>
+    <div class="card"><span class="b high">높음</span><h3>Supabase RLS 누락</h3><p>테이블 접근 제한이 꺼져 있거나, 누구에게나 허용된 정책(<code>using (true)</code>)</p></div>
+    <div class="card"><span class="b high">높음</span><h3>로그인 확인 없는 서버 API</h3><p>주소만 알면 누구나 데이터를 추가·수정·삭제할 수 있는 상태</p></div>
+    <div class="card"><span class="b crit">치명</span><h3>열려 있는 Firebase 규칙</h3><p>누구나 읽고 쓸 수 있는 데이터베이스 규칙</p></div>
+    <div class="card"><span class="b med">선택</span><h3>배포 사이트 점검</h3><p>사이트 주인이 동의한 경우에만, 공개된 .env·.git 파일과 JS 번들 속 키를 밖에서 확인</p></div>
+  </div>
+</div></section>
+
+<section class="soft"><div class="w">
+  <h2>이렇게 받아 보십니다</h2>
+  <p class="lead">가짜 앱으로 만든 샘플 리포트의 일부를 줄여 옮겼습니다.</p>
+  <div class="report">
+    <div class="score">0 / 100 · F 등급 · <span style="color:var(--crit)">출시 보류</span></div>
+    <p style="margin-top:12px"><span class="b crit">치명</span> <b>OpenAI API 키가 코드에 노출됨</b></p>
+    <p style="margin-top:6px"><b>왜 위험한가:</b> 이 키가 있으면 누구나 내 계정으로 OpenAI를 호출할 수 있고, 요금이 내 카드로 청구됩니다.</p>
+    <p><b>위치:</b> <code>lib/openai.ts:2</code>, <code>.env.local:2</code> (키는 가려서 표시)</p>
+    <div class="prompt"><b>AI 코딩 도구에 붙여넣을 수정 요청:</b> 이 프로젝트 코드에 OpenAI API 키가 직접 적혀 있습니다. (1) 코드에 적힌 값을 모두 지우고 서버 쪽 환경변수에서 읽도록 바꿔줘. (2) 이 키를 쓰는 호출은 서버 API 라우트나 서버 함수로 옮겨줘. ...</div>
+  </div>
+</div></section>
+
+<section><div class="w">
+  <h2>진행 순서</h2>
+  <ol class="steps">
+    <li>GitHub 저장소 읽기 권한 또는 코드 압축 파일을 보내 주세요. <b>.env 원본(비밀 키)은 보내지 마세요.</b></li>
+    <li>자동 점검 후 사람이 결과를 한 번 더 검토해 잘못 잡힌 항목을 지웁니다.</li>
+    <li>한국어 성적표(HTML)와 AI 수정 요청 문장을 전달합니다.</li>
+    <li>받은 코드는 점검 후 7일 안에 삭제합니다.</li>
+  </ol>
+</div></section>
+
+<section class="soft"><div class="w">
+  <h2>가격</h2>
+  <div class="tbl"><table>
+    <tr><th>단계</th><th>내용</th><th>가격</th></tr>
+    <tr><td><b>기본</b></td><td>자동 점검 + 성적표 + 수정 요청 문장, 사람 검토 1회</td><td class="p">39,000원</td></tr>
+    <tr><td><b>표준</b></td><td>기본 + 항목별 해설·우선순위 + 수정 후 재점검 1회</td><td class="p">89,000원</td></tr>
+    <tr><td><b>수정 포함</b></td><td>표준 + 치명·높음 항목 직접 수정(최대 5건) 후 재점검</td><td class="p">220,000원</td></tr>
+  </table></div>
+  <p class="small">[초안] 가격은 확정 전 임시안입니다.</p>
+</div></section>
+
+<section><div class="w">
+  <h2>자주 묻는 질문</h2>
+  <details><summary>통과하면 안전하다는 뜻인가요?</summary><p>아닙니다. 자주 나오는 실수를 찾는 점검이며, 침투 테스트나 보안 인증이 아닙니다. 예를 들어 로그인은 확인하지만 남의 데이터를 바꿀 수 있는 문제(소유권 확인 누락)는 아직 대부분 찾지 못합니다.</p></details>
+  <details><summary>제 코드를 어디에 쓰나요?</summary><p>점검에만 쓰고, 점검 후 7일 안에 삭제합니다. 비밀 키 값은 리포트에서 가려서 표시합니다.</p></details>
+  <details><summary>배포된 사이트도 봐 주나요?</summary><p>사이트 주인이 동의한 경우에만 밖에서 보안 헤더와 공개된 파일을 확인합니다. 동의 없는 사이트는 점검하지 않습니다.</p></details>
+  <details><summary>개발자가 아니어도 고칠 수 있나요?</summary><p>문제마다 Cursor나 Claude Code에 그대로 붙여넣는 수정 요청 문장을 드립니다. 직접 수정이 어려우면 수정 포함 단계를 선택하세요.</p></details>
+</div></section>
+
+<section class="soft" id="apply"><div class="w">
+  <h2>무료 점검 신청</h2>
+  <p class="lead">신청 창구는 아직 열지 않았습니다. 안내문과 접수 양식은 준비 중입니다.</p>
+</div></section>
+
+<footer><div class="w">초안 문서입니다. 사업자 정보, 이용약관, 개인정보 처리방침은 게시 전에 채워야 합니다.</div></footer>
+</body>
+</html>
