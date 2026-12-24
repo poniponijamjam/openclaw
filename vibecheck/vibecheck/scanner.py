@@ -249,8 +249,9 @@ def _scan_supabase_sql(files: dict[Path, str], out: list[Finding]) -> None:
     created: dict[str, tuple[Path, int]] = {}
     enabled: set[str] = set()
     dynamic_rls = False
+    policies: dict[tuple[str, str], Finding] = {}
     sql_keywords = {"for", "if", "as", "the", "to", "with", "from", "table"}
-    for rel, raw in files.items():
+    for rel, raw in sorted(files.items(), key=lambda kv: str(kv[0])):
         # 주석을 같은 길이의 공백으로 바꿔 줄 번호를 유지한다
         text = re.sub(r"--[^\n]*", lambda m: " " * len(m.group(0)), raw)
         text = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.S)
@@ -266,20 +267,41 @@ def _scan_supabase_sql(files: dict[Path, str], out: list[Finding]) -> None:
             created.setdefault(name, (rel, text.count("\n", 0, m.start()) + 1))
         for m in rls_re.finditer(text):
             enabled.add(m.group(2).lower())
-        for stmt_m in re.finditer(r"create\s+policy[^;]*;", text, re.I | re.S):
+        for stmt_m in re.finditer(r"(?:create|drop)\s+(?:policy|table)[^;]*;", text, re.I | re.S):
             stmt = stmt_m.group(0)
+            drop_pol = re.match(
+                r"drop\s+policy\s+(?:if\s+exists\s+)?(\"[^\"]+\"|\w+)\s+on\s+(?:\"?\w+\"?\.)?\"?(\w+)\"?",
+                stmt, re.I)
+            if drop_pol:
+                policies.pop((drop_pol.group(2).lower(), drop_pol.group(1).strip('"').lower()), None)
+                continue
+            drop_tbl = re.match(r"drop\s+table\s+(?:if\s+exists\s+)?(?:\"?\w+\"?\.)?\"?(\w+)\"?", stmt, re.I)
+            if drop_tbl:
+                t = drop_tbl.group(1).lower()
+                for k in [k for k in policies if k[0] == t]:
+                    del policies[k]
+                continue
+            pol = re.match(
+                r"create\s+policy\s+(\"[^\"]+\"|\w+)\s+on\s+(?:\"?\w+\"?\.)?\"?(\w+)\"?", stmt, re.I)
+            if not pol:
+                continue
+            key = (pol.group(2).lower(), pol.group(1).strip('"').lower())
+            policies.pop(key, None)  # 같은 이름으로 다시 만들면 마지막 정의만 본다
             if re.search(r"\bto\s+service_role\b", stmt, re.I):
                 continue  # 서버 전용 역할에만 허용하는 정책은 안전
             if re.search(r"(?:using|with\s+check)\s*\(\s*true\s*\)", stmt, re.I):
-                is_select_only = re.search(r"\bfor\s+select\b", stmt, re.I) is not None
                 line = text.count("\n", 0, stmt_m.start()) + 1
-                f = Finding(
-                    R.SUPABASE_OPEN_POLICY.id,
-                    R.LOW if is_select_only else R.HIGH,
-                    str(rel), line, " ".join(stmt.split())[:200],
-                    detail="조회(select) 전용 공개 정책: 의도한 공개 데이터인지 확인" if is_select_only else "",
-                )
-                out.append(f)
+                if re.search(r"\bfor\s+select\b", stmt, re.I):
+                    sev, detail = R.LOW, "조회(select) 전용 공개 정책: 의도한 공개 데이터인지 확인"
+                elif re.search(r"\bfor\s+insert\b", stmt, re.I):
+                    sev, detail = R.MEDIUM, "추가(insert) 전용: 누구나 행을 추가할 수 있음. 공개 신청 양식처럼 의도한 경우인지, 스팸 대책이 있는지 확인"
+                else:
+                    sev, detail = R.HIGH, ""
+                if re.search(r"service|system", key[1]):
+                    detail = (detail + " " if detail else "") + "정책 이름은 서버용이지만 TO service_role이 없어 모든 사용자에게 적용됨"
+                policies[key] = Finding(R.SUPABASE_OPEN_POLICY.id, sev, str(rel), line,
+                                        " ".join(stmt.split())[:200], detail=detail)
+    out.extend(policies.values())
     for name, (rel, line) in sorted(created.items()):
         if name not in enabled:
             if dynamic_rls:
@@ -328,8 +350,11 @@ AUTH_CHECK_RE = re.compile(
     r"|x-api-key|CRON_SECRET|webhooks\.constructEvent|constructEventAsync|verifySignature|verifyWebhook"
     r"|createHmac|timingSafeEqual|svix|Webhook\s*\("
     # 프로젝트 자체 헬퍼(getServerProfile, getCurrentUser 등)와 401/403 응답
-    r"|\bget\w*(User|Profile|Session)\s*\(|['\"`]Unauthorized|status:\s*40[13]\b|\bstatus\(\s*40[13]\s*\)",
+    r"|\bget\w*(User|Profile|Session)\s*\(|\b(?:require|verify|resolve|check|ensure|authenticate)\w*(?:Auth|User|Session)\w*\s*\(|['\"`]Unauthorized|status:\s*40[13]\b|\bstatus\(\s*40[13]\s*\)",
     re.I,
+)
+PUBLIC_GUARD_RE = re.compile(
+    r"rate_?limit|ratelimit|captcha|turnstile|searchParams\.get\(\s*['\"]token['\"]", re.I
 )
 SERVICE_CLIENT_RE = re.compile(r"SERVICE_ROLE|service_?role_?key|serviceRole", re.I)
 MIDDLEWARE_FILE_RE = re.compile(r"^(src/)?middleware\.(t|j)s$")
@@ -357,6 +382,9 @@ def _scan_api_route(rel: Path, text: str, out: list[Finding], auth_middleware: b
     snippet = text.splitlines()[lineno - 1].strip()[:200]
     if auth_middleware:
         sev, detail = R.LOW, "미들웨어에서 인증을 처리하는 것으로 보여 위험도를 낮춤. 이 경로가 미들웨어 적용 범위에 들어가는지 확인 필요"
+    elif PUBLIC_GUARD_RE.search(text):
+        sev, detail = R.MEDIUM, ("로그인 없이 쓰도록 만든 공개 엔드포인트로 보임(요청 횟수 제한·CAPTCHA·링크 토큰 확인 코드가 있음). "
+                                 "의도한 공개 기능인지, 입력 검증이 충분한지 확인")
     elif SERVICE_CLIENT_RE.search(text):
         sev, detail = R.HIGH, "service_role 키로 DB에 쓰므로 RLS가 적용되지 않음"
     else:

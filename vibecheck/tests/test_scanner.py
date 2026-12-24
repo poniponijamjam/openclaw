@@ -242,5 +242,83 @@ class ApiRouteAuthTest(unittest.TestCase):
         self.assertEqual(hits, [("app/api/a/route.ts", "low")])
 
 
+
+class MigrationHistoryTest(unittest.TestCase):
+    """12/24 공개 앱 재검증에서 나온 오탐: 나중에 지운 정책, 의도한 공개 insert, 자체 인증 헬퍼."""
+
+    def _scan(self, files: dict[str, str]):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".gitignore").write_text(".env*\n", "utf-8")
+            for rel, text in files.items():
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(text, "utf-8")
+            return scan(root, use_external=False).findings
+
+    def test_dropped_policy_is_not_reported(self):
+        found = self._scan({
+            "supabase/migrations/20260101_a.sql":
+                "create table public.api_keys (id int);\n"
+                "alter table public.api_keys enable row level security;\n"
+                'CREATE POLICY "Service role can manage api_keys" ON public.api_keys FOR ALL USING (true) WITH CHECK (true);\n',
+            "supabase/migrations/20260201_b.sql":
+                'DROP POLICY IF EXISTS "Service role can manage api_keys" ON public.api_keys;\n'
+                'CREATE POLICY "Service role can manage api_keys" ON public.api_keys FOR ALL TO service_role USING (true);\n',
+        })
+        self.assertEqual([f for f in found if f.rule_id == "supabase.policy_true"], [])
+
+    def test_undropped_service_named_policy_is_high_with_hint(self):
+        found = self._scan({
+            "supabase/migrations/20260101_a.sql":
+                "create table public.quotas (id int);\n"
+                "alter table public.quotas enable row level security;\n"
+                'CREATE POLICY "Service role can manage quotas" ON public.quotas FOR ALL USING (true) WITH CHECK (true);\n',
+        })
+        pol = [f for f in found if f.rule_id == "supabase.policy_true"]
+        self.assertEqual(len(pol), 1)
+        self.assertEqual(pol[0].severity, "high")
+        self.assertIn("TO service_role", pol[0].detail)
+
+    def test_insert_only_open_policy_is_medium(self):
+        found = self._scan({
+            "supabase/migrations/20260101_a.sql":
+                "create table public.subscribers (email text);\n"
+                "alter table public.subscribers enable row level security;\n"
+                'CREATE POLICY "Anyone can subscribe" ON public.subscribers FOR INSERT TO anon WITH CHECK (true);\n',
+        })
+        pol = [f for f in found if f.rule_id == "supabase.policy_true"]
+        self.assertEqual([f.severity for f in pol], ["medium"])
+
+    def test_project_auth_helper_counts_as_auth(self):
+        found = self._scan({
+            "supabase/functions/delete-item/index.ts":
+                'import { resolveAuthUserOrBypass } from "../_shared/auth.ts";\n'
+                "Deno.serve(async (req) => {\n"
+                "  const user = await resolveAuthUserOrBypass(req);\n"
+                "  await supabase.from('items').delete().eq('id', 1).eq('owner', user.id);\n"
+                "});\n",
+        })
+        self.assertEqual([f for f in found if f.rule_id == "api.route_no_auth"], [])
+
+
+    def test_rate_limited_public_endpoint_is_medium(self):
+        found = self._scan({
+            "supabase/functions/submit-lead/index.ts":
+                'import { enforceRateLimit } from "../_shared/rate_limit.ts";\n'
+                "const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');\n"
+                "Deno.serve(async (req) => {\n"
+                "  await enforceRateLimit(req, 'lead', 20, 60000);\n"
+                "  await supabase.from('leads').insert({ email: 'x' });\n"
+                "});\n",
+            "supabase/functions/nightly-job/index.ts":
+                "const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');\n"
+                "Deno.serve(async (req) => {\n"
+                "  await supabase.from('items').delete().lt('expires_at', 'now()');\n"
+                "});\n",
+        })
+        sev = {f.file.split('/')[2]: f.severity for f in found if f.rule_id == "api.route_no_auth"}
+        self.assertEqual(sev, {"submit-lead": "medium", "nightly-job": "high"})
+
 if __name__ == "__main__":
     unittest.main()

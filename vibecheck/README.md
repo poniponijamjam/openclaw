@@ -40,11 +40,12 @@ gitleaks(MIT 라이선스)가 설치되어 있으면 자동으로 함께 돌려 
 
 ## 정확도 검증 (2026-12-09)
 
-- 단위 테스트 20개(배포 사이트 점검은 로컬 테스트 서버로 검증): `PYTHONPATH=.:tests python3 -m unittest discover -s tests`
+- 단위 테스트 25개(배포 사이트 점검은 로컬 테스트 서버로 검증): `PYTHONPATH=.:tests python3 -m unittest discover -s tests`
 - 공개 템플릿 3곳(vercel/nextjs-subscription-payments, supabase-community/nextjs-openai-doc-search, mckaywrigley/chatbot-ui): 높음·치명 0건, 모두 A등급
 - GitHub에 공개된 Lovable+Supabase 앱 6곳: 1차 실행에서 나온 오탐을 원인별로 고쳐 회귀 테스트로 고정했습니다. 오탐 원인은 Supabase 로컬 기본 키, publishable/anon 키, `env()` 참조, shadcn chart.tsx, 화면 문구 속 "Delete", 테스트·문서 파일, 반복문으로 켜는 RLS, `to service_role` 정책, 관리용 스크립트였습니다.
 - 수정 후 남은 높음·치명 항목을 하나씩 확인했습니다. 실제 위험으로 판단한 항목은 마이그레이션에 노출된 Slack 웹훅, 브라우저 공개 변수의 Gemini 키, 로그인 사용자 누구나 쓰기 가능한 정책입니다. 오탐으로 남은 것은 1건(스캐너 테스트용 가짜 Stripe 키 문자열)입니다.
-- 표본이 9곳뿐이라 정확도를 수치로 말할 수준은 아닙니다. 고객 점검 때마다 사람(또는 Claude)이 결과를 검토한 뒤 전달하는 것을 전제로 합니다.
+- 2026-12-24 재검증(공개 앱 13개, 템플릿 3개): 수정 전 높음 42건 중 24건이 오탐이었습니다(지운 정책을 계속 보고, 자체 인증 헬퍼 미인식). 고친 뒤 남은 높음 7건 중 6건은 실제 위험으로 판단했습니다. 자세한 내용: `docs/accuracy-2026-12-24.md`
+- 표본이 아직 적어(누적 앱 19곳, 템플릿 3곳) 정확도를 일반화할 수준은 아닙니다. 고객 점검 때마다 사람(또는 Claude)이 결과를 검토한 뒤 전달하는 것을 전제로 합니다.
 
 ## 한계
 
