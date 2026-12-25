@@ -320,5 +320,36 @@ class MigrationHistoryTest(unittest.TestCase):
         sev = {f.file.split('/')[2]: f.severity for f in found if f.rule_id == "api.route_no_auth"}
         self.assertEqual(sev, {"submit-lead": "medium", "nightly-job": "high"})
 
+
+class CorsTuningTest(unittest.TestCase):
+    """CORS 전체 허용의 위험도를 파일 내용으로 조정(12/25)."""
+
+    def _cors(self, files: dict[str, str]):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".gitignore").write_text(".env*\n", "utf-8")
+            for rel, text in files.items():
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(text, "utf-8")
+            res = scan(root, use_external=False)
+            return {f.file: f.severity for f in res.findings if f.rule_id == "config.cors_wildcard"}
+
+    def test_cors_levels(self):
+        found = self._cors({
+            "supabase/functions/hello/index.ts":
+                "const corsHeaders = {\n  'Access-Control-Allow-Origin': '*',\n};\n"
+                "Deno.serve(() => new Response('ok', { headers: { 'Access-Control-Allow-Origin': '*' } }));\n",
+            "server/app.js":
+                "app.use(cors({ origin: true, credentials: true }));\n",
+            "server/session.js":
+                "app.use(require('express-session')({}));\napp.use(cors({ origin: '*' }));\n",
+        })
+        self.assertEqual(found, {
+            "supabase/functions/hello/index.ts": "low",
+            "server/app.js": "high",
+            "server/session.js": "medium",
+        })
+
 if __name__ == "__main__":
     unittest.main()

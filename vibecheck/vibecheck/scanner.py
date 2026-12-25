@@ -392,6 +392,35 @@ def _scan_api_route(rel: Path, text: str, out: list[Finding], auth_middleware: b
     out.append(Finding(R.API_ROUTE_NO_AUTH.id, sev, str(rel), lineno, snippet, detail=detail))
 
 
+CORS_CREDENTIALS_RE = re.compile(
+    r"Access-Control-Allow-Credentials[\"']?\s*[,:]\s*[\"']?true|credentials\s*:\s*true|supports_credentials\s*=\s*True"
+    r"|CORS_ALLOW_CREDENTIALS\s*=\s*True|allow_credentials\s*=\s*True",
+    re.I,
+)
+CORS_REFLECT_RE = re.compile(r"origin\s*:\s*true\b|headers\.get\(\s*['\"]origin['\"]\s*\)", re.I)
+COOKIE_AUTH_RE = re.compile(r"cookies?\(\)|req\.cookies|document\.cookie|Set-Cookie|getCookie|express-session|cookie-session", re.I)
+
+
+def _tune_cors(text: str, findings: list[Finding], start: int) -> None:
+    """CORS 전체 허용의 실제 위험도를 파일 내용으로 조정한다(12/25, 공개 앱 13개에서 135건이 나온 문제)."""
+    cors = [f for f in findings[start:] if f.rule_id == "config.cors_wildcard"]
+    if not cors:
+        return
+    creds = CORS_CREDENTIALS_RE.search(text) is not None
+    if creds and CORS_REFLECT_RE.search(text):
+        sev, detail = R.HIGH, "요청한 사이트의 출처를 그대로 허용하면서 자격 증명(쿠키)도 허용함: 다른 사이트가 로그인한 사용자 대신 요청하고 응답을 읽을 수 있음"
+    elif creds or COOKIE_AUTH_RE.search(text):
+        sev, detail = R.MEDIUM, "쿠키·자격 증명을 쓰는 코드와 함께 있어 위험할 수 있음"
+    else:
+        sev, detail = R.LOW, ("쿠키를 쓰지 않고 Authorization 헤더로 인증하는 API라면 위험이 낮음"
+                              "(Supabase Edge Function 기본 예제 코드). 쿠키 인증을 쓰면 내 도메인만 허용하도록 바꾸기")
+    # 한 파일에서 여러 줄이 걸리면 첫 줄만 남긴다
+    for f in cors[1:]:
+        findings.remove(f)
+    cors[0].severity = sev
+    cors[0].detail = detail
+
+
 def _env_file_finding(path: Path, rel: Path) -> Finding:
     text = _read(path) or ""
     names = []
@@ -440,7 +469,9 @@ def scan(root: str | os.PathLike, *, use_external: bool = True, deps: bool = Fal
         if text is None:
             continue
         result.files_scanned += 1
+        start = len(findings)
         _scan_lines(rel, text, findings)
+        _tune_cors(text, findings, start)
         if path.suffix.lower() == ".sql":
             sql_files[rel] = text
         _scan_firebase(rel, text, findings)
