@@ -237,9 +237,33 @@ class ApiRouteAuthTest(unittest.TestCase):
     def test_auth_middleware_lowers_severity(self):
         hits = self._scan({
             "middleware.ts": "export async function middleware(req) {\n  return await updateSession(req);\n}\n",
+            "utils/supabase/middleware.ts":
+                "export async function updateSession(request) {\n"
+                "  const { data: { user } } = await supabase.auth.getUser();\n"
+                "  if (!user) return NextResponse.redirect(new URL('/login', request.url));\n}\n",
             "app/api/a/route.ts": "export async function POST() {\n  await supabase.from('t').insert({ x: 1 });\n}\n",
         })
         self.assertEqual(hits, [("app/api/a/route.ts", "low")])
+
+    def test_session_refresh_only_middleware_does_not_lower(self):
+        # 12/26 Next.js 표본: 세션만 갱신하고 막지 않는 proxy.ts
+        hits = self._scan({
+            "proxy.ts": "export async function proxy(req) {\n  await supabase.auth.getSession();\n  return NextResponse.next();\n}\n",
+            "app/api/a/route.ts": "export async function POST() {\n  await supabase.from('t').insert({ x: 1 });\n}\n",
+        })
+        self.assertEqual(hits, [("app/api/a/route.ts", "medium")])
+
+    def test_write_through_db_helper(self):
+        # 12/26 Next.js 표본: '@/lib/db'의 쓰기 함수를 불러 쓰는 라우트를 놓쳤던 문제
+        hits = self._scan({
+            "src/app/api/pay/route.ts":
+                "import { recordPayment } from '@/lib/db';\n"
+                "export async function POST(req) {\n  const b = await req.json();\n  return Response.json(await recordPayment(b.email, b.txn));\n}\n",
+            "src/app/api/read/route.ts":
+                "import { createClient } from '@/utils/supabase/server';\n"
+                "export async function POST(req) {\n  const s = createClient();\n  return Response.json(await s.from('t').select());\n}\n",
+        })
+        self.assertEqual(hits, [("src/app/api/pay/route.ts", "medium")])
 
 
 
@@ -350,6 +374,41 @@ class CorsTuningTest(unittest.TestCase):
             "server/app.js": "high",
             "server/session.js": "medium",
         })
+
+
+class NextjsSampleFalsePositiveTest(unittest.TestCase):
+    """12/26 Next.js 표본에서 나온 오탐."""
+
+    def _scan(self, files: dict[str, str]):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".gitignore").write_text(".env*\n", "utf-8")
+            for rel, text in files.items():
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(text, "utf-8")
+            return scan(root, use_external=False).findings
+
+    def test_prisma_without_supabase_has_no_rls_finding(self):
+        found = self._scan({
+            "package.json": '{"dependencies": {"@prisma/client": "6.0.0"}}',
+            "prisma/migrations/0001_init/migration.sql": 'CREATE TABLE "Design" (id text primary key);\n',
+        })
+        self.assertEqual([f.rule_id for f in found if f.rule_id == "supabase.rls_disabled"], [])
+
+    def test_supabase_project_still_checks_rls(self):
+        found = self._scan({
+            "package.json": '{"dependencies": {"@supabase/supabase-js": "2.0.0"}}',
+            "db/schema.sql": "create table public.notes (id int);\n",
+        })
+        self.assertEqual([f.rule_id for f in found if f.rule_id == "supabase.rls_disabled"], ["supabase.rls_disabled"])
+
+    def test_docs_and_filler_values_are_skipped(self):
+        found = self._scan({
+            "README.md": "Set NEXT_PUBLIC_OPENAI_API_KEY in your env.\n",
+            "src/Deploy.tsx": '<input placeholder="ghp_' + "x" * 36 + '" />\n',
+        })
+        self.assertEqual([f.rule_id for f in found if f.rule_id in ("env.public_prefix_secret", "secret.github")], [])
 
 if __name__ == "__main__":
     unittest.main()

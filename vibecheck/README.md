@@ -40,7 +40,7 @@ gitleaks(MIT 라이선스)가 설치되어 있으면 자동으로 함께 돌려 
 
 ## 정확도 검증 (2026-12-09)
 
-- 단위 테스트 26개(배포 사이트 점검은 로컬 테스트 서버로 검증): `PYTHONPATH=.:tests python3 -m unittest discover -s tests`
+- 단위 테스트 31개(배포 사이트 점검은 로컬 테스트 서버로 검증): `PYTHONPATH=.:tests python3 -m unittest discover -s tests`
 - 공개 템플릿 3곳(vercel/nextjs-subscription-payments, supabase-community/nextjs-openai-doc-search, mckaywrigley/chatbot-ui): 높음·치명 0건, 모두 A등급
 - GitHub에 공개된 Lovable+Supabase 앱 6곳: 1차 실행에서 나온 오탐을 원인별로 고쳐 회귀 테스트로 고정했습니다. 오탐 원인은 Supabase 로컬 기본 키, publishable/anon 키, `env()` 참조, shadcn chart.tsx, 화면 문구 속 "Delete", 테스트·문서 파일, 반복문으로 켜는 RLS, `to service_role` 정책, 관리용 스크립트였습니다.
 - 수정 후 남은 높음·치명 항목을 하나씩 확인했습니다. 실제 위험으로 판단한 항목은 마이그레이션에 노출된 Slack 웹훅, 브라우저 공개 변수의 Gemini 키, 로그인 사용자 누구나 쓰기 가능한 정책입니다. 오탐으로 남은 것은 1건(스캐너 테스트용 가짜 Stripe 키 문자열)입니다.

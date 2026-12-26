@@ -40,7 +40,13 @@ TEST_PATH_RE = re.compile(
 ALWAYS_RULE_PREFIXES = ("secret.", "env.")
 SKIP_IN_TESTS = {"secret.generic_assignment"}
 # 알려진 안전 사용: shadcn/ui chart.tsx는 CSS 변수를 <style>에 넣으려고 dangerouslySetInnerHTML을 쓴다
-SAFE_FILES = {"code.dangerous_html": re.compile(r"(^|/)components/ui/chart\.(t|j)sx$|(^|/)sanitize[^/]*$")}
+SAFE_FILES = {
+    "code.dangerous_html": re.compile(r"(^|/)components/ui/chart\.(t|j)sx$|(^|/)sanitize[^/]*$"),
+    # 문서와 예시 파일은 변수 이름을 설명할 뿐 값을 담지 않는다(12/26 Next.js 표본). 실제 키 값은 secret.* 규칙이 따로 잡는다
+    "env.public_prefix_secret": re.compile(r"(?i)\.(md|mdx|txt)$|\.(example|sample|template)$|(^|/)docs?/"),
+}
+# 자리표시자 값(ghp_xxxx..., sk-****)은 실제 키가 아니다
+FILLER_VALUE_RE = re.compile(r"x{6,}|X{6,}|\*{4,}|0{12,}|\.{6,}")
 PUBLIC_ENV_PREFIX_RE = re.compile(r"^(NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC|NUXT_PUBLIC|GATSBY)_")
 # 접두사가 없어도 성격상 공개되는 값 (Lovable 등이 자동 생성하는 .env에 흔함)
 PUBLIC_ENV_NAME_RE = re.compile(r"(?:_URL|_PROJECT_ID|_PROJECT_REF|_PUBLISHABLE_KEY|_ANON_KEY)$")
@@ -213,6 +219,8 @@ def _scan_lines(rel: Path, text: str, out: list[Finding]) -> None:
             value = m.group(1) if m.groups() else m.group(0)
             if lr.rule.id == "secret.generic_assignment" and PLACEHOLDER_RE.search(value):
                 continue
+            if lr.secret and FILLER_VALUE_RE.search(value):
+                continue
             hits.append((lr, value))
             if lr.secret:
                 secrets.add(value)
@@ -238,7 +246,7 @@ def _scan_lines(rel: Path, text: str, out: list[Finding]) -> None:
             out.append(Finding(R.SUPABASE_SERVICE_ROLE_JWT.id, R.CRITICAL, str(rel), lineno, snippet))
 
 
-def _scan_supabase_sql(files: dict[Path, str], out: list[Finding]) -> None:
+def _scan_supabase_sql(files: dict[Path, str], out: list[Finding], uses_supabase: bool = True) -> None:
     create_re = re.compile(
         r"create\s+table\s+(?:if\s+not\s+exists\s+)?(?:\"?(\w+)\"?\.)?\"?(\w+)\"?", re.I
     )
@@ -303,6 +311,8 @@ def _scan_supabase_sql(files: dict[Path, str], out: list[Finding]) -> None:
                                         " ".join(stmt.split())[:200], detail=detail)
     out.extend(policies.values())
     for name, (rel, line) in sorted(created.items()):
+        if not uses_supabase and "supabase/" not in str(rel).replace("\\", "/"):
+            continue  # Supabase를 쓰지 않는 Postgres(Prisma 등)는 브라우저에서 직접 테이블에 닿지 않아 RLS가 필수는 아님
         if name not in enabled:
             if dynamic_rls:
                 out.append(Finding(R.SUPABASE_NO_RLS.id, R.MEDIUM, str(rel), line, f"테이블: {name}",
@@ -357,7 +367,26 @@ PUBLIC_GUARD_RE = re.compile(
     r"rate_?limit|ratelimit|captcha|turnstile|searchParams\.get\(\s*['\"]token['\"]", re.I
 )
 SERVICE_CLIENT_RE = re.compile(r"SERVICE_ROLE|service_?role_?key|serviceRole", re.I)
-MIDDLEWARE_FILE_RE = re.compile(r"^(src/)?middleware\.(t|j)s$")
+# Next.js 16부터 middleware.ts 대신 proxy.ts도 쓴다
+MIDDLEWARE_FILE_RE = re.compile(r"^(src/)?(middleware|proxy)\.(t|j)s$")
+
+
+HELPER_IMPORT_RE = re.compile(
+    r"import\s*\{([^}]*)\}\s*from\s*['\"]([^'\"]*(?:/db|/database|/prisma|/supabase|/repo\w*|/models?|/queries|/data)(?:/[^'\"]*)?)['\"]"
+)
+MUTATING_NAME_RE = re.compile(
+    r"^(?:create|insert|update|upsert|delete|remove|save|add|record|publish|set|write|store|destroy)[A-Z_]\w*$"
+)
+
+
+def _writes_via_helper(text: str) -> bool:
+    """`import { recordPayment } from '@/lib/db'`처럼 DB 모듈의 쓰기 함수를 불러 쓰는지(12/26 Next.js 표본에서 놓친 경우)."""
+    for m in HELPER_IMPORT_RE.finditer(text):
+        for name in m.group(1).split(","):
+            name = name.strip().split(" as ")[-1].strip()
+            if name and MUTATING_NAME_RE.match(name) and not re.search(r"(Client|Instance|Connection|Pool)$", name) and re.search(rf"\b{re.escape(name)}\s*\(", text[m.end():]):
+                return True
+    return False
 
 
 def _has_auth_middleware(files: list[Path], root: Path) -> bool:
@@ -365,7 +394,20 @@ def _has_auth_middleware(files: list[Path], root: Path) -> bool:
         rel = p.relative_to(root).as_posix()
         if MIDDLEWARE_FILE_RE.match(rel):
             text = _read(p) or ""
-            if AUTH_CHECK_RE.search(text) or re.search(r"clerkMiddleware|authMiddleware|withAuth|updateSession", text):
+            if re.search(r"\bauthMiddleware\b|\bwithAuth\b", text):
+                return True  # 기본값이 보호인 미들웨어
+            # 세션 갱신만 하는 미들웨어(12/26 표본)는 인증으로 보지 않는다: 막는 코드(redirect, 401/403, protect)가 있어야 한다
+            signal = AUTH_CHECK_RE.search(text) or re.search(r"clerkMiddleware|updateSession", text)
+            block_re = r"redirect\s*\(|status:\s*40[13]\b|['\"`]Unauthorized|\.protect\s*\("
+            blocks = re.search(block_re, text)
+            if not blocks and "updateSession" in text:
+                # Supabase 템플릿은 updateSession 정의 파일(utils/supabase/middleware.ts 등)에서 막는다
+                for q in files:
+                    qt = _read(q) or "" if q.suffix in {".ts", ".js"} else ""
+                    if re.search(r"(?:function|const)\s+updateSession\b", qt) and re.search(block_re, qt):
+                        blocks = True
+                        break
+            if signal and blocks:
                 return True
     return False
 
@@ -376,7 +418,7 @@ def _scan_api_route(rel: Path, text: str, out: list[Finding], auth_middleware: b
         return
     is_edge = "supabase/functions/" in rel_s
     handler = MUTATING_HANDLER_RE.search(text) or (EDGE_FN_RE.search(text) if is_edge else None)
-    if not handler or not DB_WRITE_RE.search(text) or AUTH_CHECK_RE.search(text):
+    if not handler or not (DB_WRITE_RE.search(text) or _writes_via_helper(text)) or AUTH_CHECK_RE.search(text):
         return
     lineno = text.count("\n", 0, handler.start()) + 1
     snippet = text.splitlines()[lineno - 1].strip()[:200]
@@ -488,7 +530,12 @@ def scan(root: str | os.PathLike, *, use_external: bool = True, deps: bool = Fal
                     )
                     break
 
-    _scan_supabase_sql(sql_files, findings)
+    uses_supabase = any(
+        "supabase" in p.relative_to(root_p).as_posix().split("/")[0].lower()
+        or (p.name == "package.json" and "@supabase/" in (_read(p) or ""))
+        for p in all_files
+    )
+    _scan_supabase_sql(sql_files, findings, uses_supabase)
 
     if not has_gitignore_env and not any_env_file:
         findings.append(Finding(R.GITIGNORE_MISSING_ENV.id, R.LOW, ".gitignore", None, ""))
