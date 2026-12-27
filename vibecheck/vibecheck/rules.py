@@ -513,6 +513,25 @@ API_ROUTE_NO_AUTH = _r(
     ),
 )
 
+API_MISSING_OWNERSHIP = _r(
+    id="api.missing_ownership",
+    severity=MEDIUM,
+    category="auth",
+    title="로그인은 확인하지만 남의 데이터도 바꿀 수 있는 서버 API (검토 필요)",
+    explain=(
+        "로그인 확인은 있지만, 요청으로 받은 id로 데이터를 수정·삭제하면서 그 데이터가 로그인한 사용자 것인지 조건을 걸지 않았습니다. "
+        "로그인한 사람이 다른 사람의 id를 넣으면 남의 데이터를 바꾸거나 지울 수 있습니다. "
+        "관리자 DB 연결(Prisma 등)이나 service_role 키는 DB 권한 설정(RLS)이 적용되지 않아 코드에서 직접 확인해야 합니다. "
+        "앞에서 소유자를 따로 확인했다면 오탐일 수 있습니다."
+    ),
+    fix="수정·삭제 조건에 소유자 조건(예: user_id = 로그인 사용자 id)을 함께 넣거나, 먼저 조회해 소유자가 맞는지 확인한 뒤 바꾸세요.",
+    fix_prompt=(
+        "이 서버 API는 로그인 확인은 하지만, 요청으로 받은 id로 데이터를 수정·삭제할 때 그 데이터가 로그인 사용자 것인지 확인하지 않아. "
+        "수정·삭제 조건에 소유자 조건(user_id 또는 owner_id = 현재 로그인 사용자 id)을 추가해줘. "
+        "관리자 권한이 필요한 동작이면 역할(role) 확인을 넣고, 둘 다 아니면 403을 돌려주게 해줘."
+    ),
+)
+
 # ---------------------------------------------------------------------------
 # 배포된 사이트 외부 점검 (--url)
 # ---------------------------------------------------------------------------
@@ -610,6 +629,7 @@ ALL_RULES: dict[str, Rule] = {
         FIREBASE_OPEN_RULES,
         SERVICE_ROLE_IN_CLIENT,
         API_ROUTE_NO_AUTH,
+        API_MISSING_OWNERSHIP,
         WEB_NO_HTTPS,
         WEB_MISSING_HEADERS,
         WEB_ENV_EXPOSED,

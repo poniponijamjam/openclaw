@@ -410,5 +410,53 @@ class NextjsSampleFalsePositiveTest(unittest.TestCase):
         })
         self.assertEqual([f.rule_id for f in found if f.rule_id in ("env.public_prefix_secret", "secret.github")], [])
 
+
+class OwnershipTest(unittest.TestCase):
+    """소유권 확인 누락(api.missing_ownership) 초안, 12/27."""
+
+    def _own(self, files: dict[str, str]):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".gitignore").write_text(".env*\n", "utf-8")
+            for rel, text in files.items():
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(text, "utf-8")
+            return sorted(f.file for f in scan(root, use_external=False).findings if f.rule_id == "api.missing_ownership")
+
+    AUTH = "  const { data: { user } } = await userClient.auth.getUser();\n  if (!user) return new Response('no', { status: 401 });\n"
+
+    def test_request_id_without_owner_is_flagged(self):
+        found = self._own({
+            "supabase/functions/rate/index.ts":
+                "const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');\nDeno.serve(async (req) => {\n" + self.AUTH +
+                "  const { id, rating } = await req.json();\n"
+                "  await admin.from('letters').update({ rating }).eq('id', id);\n});\n",
+            "app/api/notes/[id]/route.ts":
+                "export async function DELETE(req, { params }) {\n  const session = await getServerSession();\n"
+                "  if (!session) return new Response('no', { status: 401 });\n"
+                "  const { id } = await params;\n  await prisma.note.delete({ where: { id } });\n}\n",
+        })
+        self.assertEqual(found, ["app/api/notes/[id]/route.ts", "supabase/functions/rate/index.ts"])
+
+    def test_owner_condition_or_prior_check_is_not_flagged(self):
+        found = self._own({
+            "app/api/a/[id]/route.ts":
+                "export async function DELETE(req, { params }) {\n  const session = await getServerSession();\n"
+                "  const { id } = await params;\n  await prisma.note.deleteMany({ where: { id, userId: session.user.id } });\n}\n",
+            "app/api/b/[id]/route.ts":
+                "export async function PATCH(req, { params }) {\n  const session = await getServerSession();\n  const { id } = await params;\n"
+                "  const access = await resolveNoteAccess(req, id);\n  if (!access.canEdit) return new Response('no', { status: 403 });\n"
+                "  await prisma.note.update({ where: { id }, data: {} });\n}\n",
+            "supabase/functions/job/index.ts":
+                "const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');\nDeno.serve(async (req) => {\n" + self.AUTH +
+                "  const { data: rows } = await admin.from('jobs').select('*');\n"
+                "  for (const row of rows) await admin.from('jobs').update({ done: true }).eq('id', row.id);\n});\n",
+            "app/api/c/[id]/route.ts":
+                "export async function DELETE(req, { params }) {\n  const { data: { user } } = await supabase.auth.getUser();\n"
+                "  const { id } = await params;\n  await supabase.from('notes').delete().eq('id', id);\n}\n",
+        })
+        self.assertEqual(found, [])
+
 if __name__ == "__main__":
     unittest.main()

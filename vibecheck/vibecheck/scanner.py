@@ -463,6 +463,93 @@ def _tune_cors(text: str, findings: list[Finding], start: int) -> None:
     cors[0].detail = detail
 
 
+OWNER_TOKEN_RE = re.compile(
+    r"user_?id|userId|owner|author|created_?by|createdBy|session\.user|user\.id|auth\.uid|profile_?id|profileId"
+    r"|account_?id|accountId|member|tenant|org_?id|orgId|workspace_?id|workspaceId|team_?id|teamId",
+    re.I,
+)
+SUPABASE_MUTATION_RE = re.compile(
+    r"\.from\(\s*['\"`][^'\"`]+['\"`]\s*\)(?:(?!;|\n\s*\n)[\s\S]){0,400}?\.(update|delete|upsert)\s*\((?:(?!;|\n\s*\n)[\s\S]){0,400}"
+)
+ORM_MUTATION_RE = re.compile(
+    r"\b(?:prisma|db|tx)\.\w+\.(update|delete|updateMany|deleteMany|upsert)\s*\(\s*\{(?:(?!\n\s*\n)[\s\S]){0,400}?\}\s*\)"
+)
+# id 값 식: .eq('id', EXPR) / where: { id: EXPR } / where: { id }(변수 id)
+ID_VALUE_RE = re.compile(r"\.eq\(\s*['\"`]id['\"`]\s*,\s*([^),]+)|where\s*:\s*\{\s*id\s*(?::\s*([^,}]+))?\s*[,}]")
+REQUEST_EXPR_RE = re.compile(r"(?:params|body|req\.body|request\.body|query|req\.query|searchParams|url\.searchParams|payload|input)\b")
+REQUEST_SOURCE_RE = re.compile(r"params|body|\.json\(\)|query|searchParams|formData|payload|input")
+
+
+def _request_derived_names(text: str) -> set[str]:
+    """요청(params, body, req.json(), searchParams)에서 꺼낸 변수 이름."""
+    names: set[str] = set()
+    for m in re.finditer(r"(?:const|let|var)\s*\{([^}]*)\}\s*=\s*([^;\n]+)", text):
+        if REQUEST_SOURCE_RE.search(m.group(2)):
+            for part in m.group(1).split(","):
+                part = part.split("=")[0].strip()
+                if ":" in part:
+                    part = part.split(":")[1].strip()
+                if re.fullmatch(r"\w+", part or ""):
+                    names.add(part)
+    for m in re.finditer(r"(?:const|let|var)\s+(\w+)\s*=\s*([^;\n]+)", text):
+        if REQUEST_SOURCE_RE.search(m.group(2)):
+            names.add(m.group(1))
+    return names
+
+
+def _owner_scoped_lookup(text: str) -> bool:
+    """findFirst({ where: { id, userId } }) 처럼 소유자 조건으로 먼저 조회하는지."""
+    for m in re.finditer(r"\.(?:findFirst|findUnique|findFirstOrThrow|findUniqueOrThrow)\s*\(\s*\{(?:(?!\n\s*\n)[\s\S]){0,300}?\}\s*\)", text):
+        if re.search(r"\bid\b", m.group(0)) and OWNER_TOKEN_RE.search(m.group(0)):
+            return True
+    for m in re.finditer(r"\.from\([^)]*\)\s*\.select\((?:(?!;)[\s\S]){0,300}", text):
+        if ".eq(" in m.group(0) and re.search(r"['\"`]id['\"`]", m.group(0)) and OWNER_TOKEN_RE.search(m.group(0)):
+            return True
+    return False
+# 먼저 조회한 뒤 소유자를 비교하는 코드(design.userId !== user.id 등)
+PRIOR_OWNER_CHECK_RE = re.compile(
+    r"\.(?:user_?id|userId|owner_?id|ownerId|author_?id|authorId|created_?by|createdBy)\s*[!=]==?"
+    r"|[!=]==?\s*[\w.]*\.(?:user_?id|userId|owner_?id|ownerId|author_?id|authorId)\b"
+    r"|resolve\w*Access\s*\(|\bcan(?:Edit|Delete|Write|Update|Manage)\b"
+    r"|assert\w*(?:Owner|Access|Permission)\w*\s*\(|(?:can|check|require|ensure|verify)\w*(?:Owner|Access|Permission|Edit)\w*\s*\(",
+    re.I,
+)
+ADMIN_ROLE_RE = re.compile(
+    r"role\s*(?:===?|!==?)\s*['\"`](?:admin|owner|superadmin)|isAdmin|requireAdmin|assertAdmin"
+    r"|\.eq\(\s*['\"`]role['\"`]\s*,\s*['\"`](?:admin|superadmin)['\"`]|['\"`]Admin access required",
+    re.I,
+)
+
+
+def _scan_ownership(rel: Path, text: str, out: list[Finding]) -> None:
+    """로그인은 확인하지만 요청 id로 남의 행을 바꿀 수 있는 경우(12/27 초안, 휴리스틱)."""
+    rel_s = rel.as_posix()
+    if not API_ROUTE_FILE_RE.search(rel_s) or TEST_PATH_RE.search(rel_s) or IGNORE_MARK in text:
+        return
+    if not AUTH_CHECK_RE.search(text) or ADMIN_ROLE_RE.search(text) or PRIOR_OWNER_CHECK_RE.search(text):
+        return  # 로그인 확인이 없으면 api.route_no_auth가 다룬다. 관리자 전용 API는 제외
+    uses_orm = re.search(r"\b(?:prisma|db|tx)\.\w+\.", text) is not None
+    if not (uses_orm or SERVICE_CLIENT_RE.search(text)):
+        return  # 사용자 세션 기반 Supabase 클라이언트는 RLS가 소유자를 확인한다
+    req_names = _request_derived_names(text)
+    if _owner_scoped_lookup(text):
+        return  # 먼저 id와 소유자 조건으로 조회해 확인하는 코드
+    for m in list(SUPABASE_MUTATION_RE.finditer(text)) + list(ORM_MUTATION_RE.finditer(text)):
+        stmt = m.group(0)
+        idm = ID_VALUE_RE.search(stmt)
+        if not idm or OWNER_TOKEN_RE.search(stmt):
+            continue
+        expr = (idm.group(1) or "id").strip()
+        root = re.split(r"[.\[(]", expr, 1)[0]
+        from_request = REQUEST_EXPR_RE.match(expr) is not None or root in req_names
+        if from_request:
+            line = text.count("\n", 0, m.start()) + 1
+            out.append(Finding("api.missing_ownership", R.MEDIUM, str(rel), line,
+                               " ".join(stmt.split())[:200],
+                               detail="소유자 조건 없이 id만으로 수정·삭제함. 앞에서 소유자를 따로 확인했는지 검토"))
+            return  # 파일당 한 건
+
+
 def _env_file_finding(path: Path, rel: Path) -> Finding:
     text = _read(path) or ""
     names = []
@@ -519,6 +606,7 @@ def scan(root: str | os.PathLike, *, use_external: bool = True, deps: bool = Fal
         _scan_firebase(rel, text, findings)
         if path.suffix.lower() in R.JS_EXT:
             _scan_api_route(rel, text, findings, auth_middleware)
+            _scan_ownership(rel, text, findings)
         if path.suffix.lower() in R.JS_EXT and "SERVICE_ROLE" in text.upper() and _is_client_file(rel, text):
             for lineno, line in enumerate(text.splitlines(), 1):
                 code = line.strip()
