@@ -550,6 +550,20 @@ def _scan_ownership(rel: Path, text: str, out: list[Finding]) -> None:
             return  # 파일당 한 건
 
 
+def _drop_react_app_in_next(all_files: list[Path], root: Path, findings: list[Finding]) -> None:
+    """Next.js는 REACT_APP_ 변수를 브라우저에 넣지 않는다(브라우저 공개는 NEXT_PUBLIC_만). CRA(react-scripts)가 없을 때 제외(12/28)."""
+    deps = ""
+    for p in all_files:
+        if p.name == "package.json" and "node_modules" not in p.parts:
+            deps += _read(p) or ""
+    if not re.search(r'"next"\s*:', deps) or re.search(r'"react-scripts"\s*:', deps):
+        return
+    for f in [f for f in findings if f.rule_id == "env.public_prefix_secret"]:
+        names = re.findall(r"\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC|NUXT_PUBLIC|GATSBY)_[A-Z0-9_]+", f.snippet)
+        if names and all(n.startswith("REACT_APP_") for n in names):
+            findings.remove(f)
+
+
 def _env_file_finding(path: Path, rel: Path) -> Finding:
     text = _read(path) or ""
     names = []
@@ -618,6 +632,7 @@ def scan(root: str | os.PathLike, *, use_external: bool = True, deps: bool = Fal
                     )
                     break
 
+    _drop_react_app_in_next(all_files, root_p, findings)
     uses_supabase = any(
         "supabase" in p.relative_to(root_p).as_posix().split("/")[0].lower()
         or (p.name == "package.json" and "@supabase/" in (_read(p) or ""))

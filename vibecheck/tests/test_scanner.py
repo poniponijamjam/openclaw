@@ -458,5 +458,24 @@ class OwnershipTest(unittest.TestCase):
         })
         self.assertEqual(found, [])
 
+
+class ReactAppPrefixTest(unittest.TestCase):
+    """Next.js 프로젝트의 REACT_APP_ 변수(12/28)."""
+
+    def _hits(self, pkg: str):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".gitignore").write_text(".env*\n", "utf-8")
+            (root / "package.json").write_text(pkg, "utf-8")
+            (root / "app/api/u").mkdir(parents=True)
+            (root / "app/api/u/route.ts").write_text("const s = process.env.REACT_APP_STREAM_SECRET;\n", "utf-8")
+            return [f for f in scan(root, use_external=False).findings if f.rule_id == "env.public_prefix_secret"]
+
+    def test_next_project_ignores_react_app(self):
+        self.assertEqual(self._hits('{"dependencies": {"next": "16.0.0"}}'), [])
+
+    def test_cra_project_still_flags_react_app(self):
+        self.assertEqual(len(self._hits('{"dependencies": {"react-scripts": "5.0.1"}}')), 1)
+
 if __name__ == "__main__":
     unittest.main()
