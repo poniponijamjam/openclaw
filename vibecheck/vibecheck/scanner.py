@@ -398,7 +398,13 @@ def _has_auth_middleware(files: list[Path], root: Path) -> bool:
                 return True  # 기본값이 보호인 미들웨어
             # 세션 갱신만 하는 미들웨어(12/26 표본)는 인증으로 보지 않는다: 막는 코드(redirect, 401/403, protect)가 있어야 한다
             signal = AUTH_CHECK_RE.search(text) or re.search(r"clerkMiddleware|updateSession", text)
-            block_re = r"redirect\s*\(|status:\s*40[13]\b|['\"`]Unauthorized|\.protect\s*\("
+            # redirect는 로그인 화면으로 보내거나 로그인 안 된 조건 뒤에 있을 때만 인정한다
+            # (언어 경로로만 보내는 미들웨어를 인증으로 착각하던 문제, 12/29)
+            block_re = (
+                r"redirect\s*\([^;]{0,160}(?:log-?in|sign-?in|auth|unauthori[sz]ed)"
+                r"|if\s*\(\s*!\s*\(?\s*(?:await\s+)?[\w.]*(?:user|session|token|claims)\w*[^)]{0,60}\)[^;]{0,200}redirect\s*\("
+                r"|status:\s*40[13]\b|['\"`]Unauthorized|\.protect\s*\("
+            )
             blocks = re.search(block_re, text)
             if not blocks and "updateSession" in text:
                 # Supabase 템플릿은 updateSession 정의 파일(utils/supabase/middleware.ts 등)에서 막는다

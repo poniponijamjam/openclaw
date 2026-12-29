@@ -477,5 +477,34 @@ class ReactAppPrefixTest(unittest.TestCase):
     def test_cra_project_still_flags_react_app(self):
         self.assertEqual(len(self._hits('{"dependencies": {"react-scripts": "5.0.1"}}')), 1)
 
+
+class LocaleMiddlewareTest(unittest.TestCase):
+    """언어 경로 redirect만 있는 미들웨어(12/29)."""
+
+    def _sev(self, mw: str):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".gitignore").write_text(".env*\n", "utf-8")
+            (root / "middleware.ts").write_text(mw, "utf-8")
+            (root / "app/api/a").mkdir(parents=True)
+            (root / "app/api/a/route.ts").write_text(
+                "export async function POST() {\n  await supabase.from('t').insert({ x: 1 });\n}\n", "utf-8")
+            return [f.severity for f in scan(root, use_external=False).findings if f.rule_id == "api.route_no_auth"]
+
+    def test_locale_redirect_is_not_auth(self):
+        mw = ("export async function middleware(req) {\n  await supabase.auth.getSession();\n"
+              "  if (!hasLocale) return NextResponse.redirect(new URL(`/${locale}${pathname}`, req.url));\n}\n")
+        self.assertEqual(self._sev(mw), ["medium"])
+
+    def test_login_redirect_is_auth(self):
+        mw = ("export async function middleware(req) {\n  const { data: { user } } = await supabase.auth.getUser();\n"
+              "  if (!user) return NextResponse.redirect(new URL('/login', req.url));\n}\n")
+        self.assertEqual(self._sev(mw), ["low"])
+
+    def test_guard_condition_redirect_is_auth(self):
+        mw = ("export async function middleware(req) {\n  const session = await getSession(req);\n"
+              "  if (!session) { return NextResponse.redirect(new URL('/', req.url)); }\n}\n")
+        self.assertEqual(self._sev(mw), ["low"])
+
 if __name__ == "__main__":
     unittest.main()
