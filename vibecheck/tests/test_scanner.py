@@ -439,6 +439,17 @@ class OwnershipTest(unittest.TestCase):
         })
         self.assertEqual(found, ["app/api/notes/[id]/route.ts", "supabase/functions/rate/index.ts"])
 
+    def test_id_through_intermediate_variable(self):
+        # 12/30 미탐 측정: json = await req.json(); const { fileId } = json
+        found = self._own({
+            "app/api/files/route.ts":
+                "export async function POST(req) {\n  const json = await req.json();\n  const { fileId } = json;\n"
+                "  const profile = await getServerProfile();\n"
+                "  const admin = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY);\n"
+                "  await admin.from('files').update({ tokens: 1 }).eq('id', fileId);\n}\n",
+        })
+        self.assertEqual(found, ["app/api/files/route.ts"])
+
     def test_owner_condition_or_prior_check_is_not_flagged(self):
         found = self._own({
             "app/api/a/[id]/route.ts":

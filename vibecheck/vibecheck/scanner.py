@@ -500,6 +500,27 @@ def _request_derived_names(text: str) -> set[str]:
     for m in re.finditer(r"(?:const|let|var)\s+(\w+)\s*=\s*([^;\n]+)", text):
         if REQUEST_SOURCE_RE.search(m.group(2)):
             names.add(m.group(1))
+    # 중간 변수를 거친 경우: json = await req.json(); const { fileId } = json (12/30 미탐 측정에서 놓친 경우)
+    assigns = [(m.group(1), m.group(2)) for m in re.finditer(r"(?:const|let|var)\s*\{([^}]*)\}\s*=\s*([^;\n]+)", text)]
+    singles = [(m.group(1), m.group(2)) for m in re.finditer(r"(?:\b(?:const|let|var)\s+|^\s*)(\w+)\s*=\s*(?!=)([^;\n]+)", text, re.M)]
+    for _ in range(3):
+        before = len(names)
+        known = re.compile(r"\b(?:" + "|".join(map(re.escape, names)) + r")\b") if names else None
+        if not known:
+            break
+        for lhs, rhs in assigns:
+            if known.search(rhs):
+                for part in lhs.split(","):
+                    part = part.split("=")[0].strip()
+                    if ":" in part:
+                        part = part.split(":")[1].strip()
+                    if re.fullmatch(r"\w+", part or ""):
+                        names.add(part)
+        for lhs, rhs in singles:
+            if known.search(rhs) or REQUEST_SOURCE_RE.search(rhs):
+                names.add(lhs)
+        if len(names) == before:
+            break
     return names
 
 
