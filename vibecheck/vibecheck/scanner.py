@@ -481,7 +481,16 @@ ORM_MUTATION_RE = re.compile(
     r"\b(?:prisma|db|tx)\.\w+\.(update|delete|updateMany|deleteMany|upsert)\s*\(\s*\{(?:(?!\n\s*\n)[\s\S]){0,400}?\}\s*\)"
 )
 # id 값 식: .eq('id', EXPR) / where: { id: EXPR } / where: { id }(변수 id)
-ID_VALUE_RE = re.compile(r"\.eq\(\s*['\"`]id['\"`]\s*,\s*([^),]+)|where\s*:\s*\{\s*id\s*(?::\s*([^,}]+))?\s*[,}]")
+# 행을 고르는 키와 값: .eq('key', VALUE) / where: { key: VALUE } / where: { key }(같은 이름 변수)
+WEBHOOK_SIGNATURE_RE = re.compile(
+    r"constructEvent|verify\w*Signature|verifyWebhook|svix|createHmac|timingSafeEqual|new\s+Webhook\s*\(", re.I
+)
+KEY_VALUE_RE = re.compile(
+    r"\.(?:eq|match)\(\s*['\"`](?P<k1>\w+)['\"`]\s*,\s*(?P<v1>[^),]+)"
+    r"|where\s*:\s*\{\s*(?P<k2>\w+)\s*(?::\s*(?P<v2>[^,}]+))?\s*[,}]"
+)
+# id 외에 slug, uuid, xxxId, xxx_id 같은 식별자 이름도 본다(12/31)
+ID_KEY_RE = re.compile(r"^(?:id|uuid|slug|\w+_id|\w+Id|\w+_uuid|\w+Uuid|\w+_slug|\w+Slug)$")
 REQUEST_EXPR_RE = re.compile(r"(?:params|body|req\.body|request\.body|query|req\.query|searchParams|url\.searchParams|payload|input)\b")
 REQUEST_SOURCE_RE = re.compile(r"params|body|\.json\(\)|query|searchParams|formData|payload|input")
 
@@ -558,22 +567,30 @@ def _scan_ownership(rel: Path, text: str, out: list[Finding]) -> None:
     uses_orm = re.search(r"\b(?:prisma|db|tx)\.\w+\.", text) is not None
     if not (uses_orm or SERVICE_CLIENT_RE.search(text)):
         return  # 사용자 세션 기반 Supabase 클라이언트는 RLS가 소유자를 확인한다
+    if WEBHOOK_SIGNATURE_RE.search(text):
+        return  # 외부 서비스 웹훅은 서명으로 확인하며 사용자 소유 개념이 없다(12/31)
     req_names = _request_derived_names(text)
     if _owner_scoped_lookup(text):
         return  # 먼저 id와 소유자 조건으로 조회해 확인하는 코드
     for m in list(SUPABASE_MUTATION_RE.finditer(text)) + list(ORM_MUTATION_RE.finditer(text)):
         stmt = m.group(0)
-        idm = ID_VALUE_RE.search(stmt)
-        if not idm or OWNER_TOKEN_RE.search(stmt):
+        if OWNER_TOKEN_RE.search(stmt):
             continue
-        expr = (idm.group(1) or "id").strip()
-        root = re.split(r"[.\[(]", expr, 1)[0]
-        from_request = REQUEST_EXPR_RE.match(expr) is not None or root in req_names
+        from_request = False
+        for km in KEY_VALUE_RE.finditer(stmt):
+            key = km.group("k1") or km.group("k2")
+            if not ID_KEY_RE.match(key):
+                continue
+            expr = (km.group("v1") or km.group("v2") or key).strip()
+            root = re.split(r"[.\[(]", expr, maxsplit=1)[0]
+            if REQUEST_EXPR_RE.match(expr) or root in req_names:
+                from_request = True
+                break
         if from_request:
             line = text.count("\n", 0, m.start()) + 1
             out.append(Finding("api.missing_ownership", R.MEDIUM, str(rel), line,
                                " ".join(stmt.split())[:200],
-                               detail="소유자 조건 없이 id만으로 수정·삭제함. 앞에서 소유자를 따로 확인했는지 검토"))
+                               detail="소유자 조건 없이 요청에서 받은 식별자(id, slug 등)만으로 수정·삭제함. 앞에서 소유자를 따로 확인했는지 검토"))
             return  # 파일당 한 건
 
 

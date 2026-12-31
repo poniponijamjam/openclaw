@@ -450,6 +450,24 @@ class OwnershipTest(unittest.TestCase):
         })
         self.assertEqual(found, ["app/api/files/route.ts"])
 
+    def test_slug_and_xxx_id_keys(self):
+        # 12/31: id 외 식별자 이름도 본다. 서명 확인 웹훅은 제외
+        found = self._own({
+            "app/api/posts/[slug]/route.ts":
+                "export async function DELETE(req, { params }) {\n  const session = await getServerSession();\n"
+                "  const { slug } = await params;\n  await prisma.post.delete({ where: { slug } });\n}\n",
+            "supabase/functions/orders/index.ts":
+                "const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');\nDeno.serve(async (req) => {\n" + self.AUTH +
+                "  const { orderId } = await req.json();\n"
+                "  await admin.from('orders').update({ status: 'x' }).eq('order_id', orderId);\n});\n",
+            "supabase/functions/mail-hook/index.ts":
+                "const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');\nDeno.serve(async (req) => {\n"
+                "  const ok = await verifyResendSignature(req);\n  if (!ok) return new Response('no', { status: 401 });\n"
+                "  const event = await req.json();\n"
+                "  await admin.from('sends').update({ e: 1 }).eq('resend_id', event.emailId);\n});\n",
+        })
+        self.assertEqual(found, ["app/api/posts/[slug]/route.ts", "supabase/functions/orders/index.ts"])
+
     def test_owner_condition_or_prior_check_is_not_flagged(self):
         found = self._own({
             "app/api/a/[id]/route.ts":
