@@ -69,6 +69,17 @@ def build_vulnerable(root: Path) -> Path:
         "  await admin.from('profiles').update({ bio }).eq('user_id', userId);\n"
         "  return Response.json({ ok: true });\n}\n",
     )
+    _w(
+        root,
+        "app/api/posts/[id]/route.ts",
+        "import { prisma } from '@/lib/prisma';\n"
+        "import { getServerSession } from 'next-auth';\n"
+        "export async function DELETE(req: Request, { params }: { params: { id: string } }) {\n"
+        "  const session = await getServerSession();\n"
+        "  if (!session) return new Response('Unauthorized', { status: 401 });\n"
+        "  await prisma.post.delete({ where: { id: params.id } });\n"
+        "  return Response.json({ ok: true });\n}\n",
+    )
     _w(root, "scripts/seed.js", f"const SUPABASE_KEY = '{service_jwt}';\nconst AWS = '{aws_key}';\n")
     _w(
         root,
